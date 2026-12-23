@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 from assistant.logger import log_event
+from assistant.errors import SecurityError
 from assistant.tools.registry import register_tool, RiskLevel
 
 EXT_PATH = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
@@ -19,9 +20,6 @@ KNOWN_FOLDERS = {
 FORBIDDEN_PATTERNS = ["\\", "/", "..", "**"]
 FORBIDDEN_CHARS = ["<", ">", ":", '"', "|", "?", "*"]
 MAX_ITEMS = 50
-
-class SecurityError(Exception):
-    pass
 
 class ListFilesParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -134,7 +132,7 @@ def create_folder(folder, new_folder):
     if path.exists():
         if path.is_dir():
             return {
-                "path": None,
+                "path": str(path),
                 "created": False
             }
         else:

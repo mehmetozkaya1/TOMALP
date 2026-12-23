@@ -3,7 +3,6 @@ import subprocess
 from dataclasses import dataclass
 from pydantic import BaseModel, Field, ConfigDict
 
-from assistant.logger import log_event
 from assistant.tools.registry import register_tool, RiskLevel
 
 CMD_BASE_LIST = ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
@@ -60,7 +59,6 @@ def run_powershell(command: str) -> ShellResult:
     end_time = time.perf_counter()
     time_passed_ms = _calculate_duration(start_time, end_time)
     result.duration_ms = time_passed_ms
-    log_event("tool_call", tool="run_powershell", command=command, stdout=result.stdout, stderr=result.stderr, exit_code=result.exit_code, timed_out=result.timed_out, truncated=result.truncated, duration_ms=result.duration_ms)
     return result
 
 
