@@ -24,7 +24,8 @@ def register_tool(name, description, func, risk_level, params):
         raise ValueError(f"{name} aracı zaten mevcut.")
     if not isinstance(risk_level, RiskLevel):
         raise ValueError(f"{risk_level} geçerli bir risk seviyesi değil!")
-    
+    if not (isinstance(params, type) and issubclass(params, BaseModel)):
+        raise ValueError("params bir pydantic BaseModel sınıfı olmalı!")
     new_tool = Tool(name, description, func, risk_level, params)
     TOOLS[name] = new_tool
 

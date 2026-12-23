@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field, ConfigDict
 
 from assistant.logger import log_event
+from assistant.tools.registry import register_tool, RiskLevel
 
 CMD_BASE_LIST = ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
 ENCODING_PREFIX = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
@@ -55,3 +56,12 @@ def run_powershell(command: str) -> ShellResult:
     result.duration_ms = time_passed_ms
     log_event("tool_call", tool="run_powershell", command=command, stdout=result.stdout, stderr=result.stderr, exit_code=result.exit_code, timed_out=result.timed_out, truncated=result.truncated, duration_ms=result.duration_ms)
     return result
+
+
+register_tool(
+    name="run_powershell",
+    description="Powershell komutlarını çalıştırır. Yalnızca diğer araçlardan hiçbiri isteği karşılamıyorsa kullan. Her kullanımda kullanıcıdan onay istenir.",
+    func=run_powershell,
+    risk_level=RiskLevel.APPROVAL,
+    params=RunPowershellParams
+)
