@@ -1,8 +1,10 @@
 from pathlib import Path
 import winreg, os
+import shutil
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
+from send2trash import send2trash
 
 from assistant.logger import log_event
 from assistant.errors import SecurityError
@@ -20,6 +22,18 @@ KNOWN_FOLDERS = {
 FORBIDDEN_PATTERNS = ["\\", "/", "..", "**"]
 FORBIDDEN_CHARS = ["<", ">", ":", '"', "|", "?", "*"]
 MAX_ITEMS = 50
+MAX_BATCH = 100          # Tek seferde silinebilecek / taşınabilecek en fazla dosya
+PREVIEW_NAMES = 10       # Onay sorusunda adı tek tek gösterilecek en fazla dosya
+
+FolderName = Literal["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"]
+FOLDER_HELP = (
+    "Türkçe adları İngilizce karşılığına çevir: Masaüstü=Desktop, Belgeler=Documents, "
+    "İndirilenler=Downloads, Resimler=Pictures, Müzik=Music, Videolar=Videos."
+)
+PATTERN_HELP = (
+    "Dosya adı kalıbı, örneğin '*.tmp' veya 'fatura*.pdf'. '*' klasördeki TÜM dosyalar demektir, "
+    "dikkatli kullan. '\\', '/', '..' veya '**' içeremez. Yalnızca dosyalar etkilenir, klasörler etkilenmez."
+)
 
 class ListFilesParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -62,6 +76,20 @@ class CreateFolderParams(BaseModel):
         "dışına çıkamaz."
     ))
 
+class DeleteFilesParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    folder: FolderName = Field(description="Silinecek dosyaların bulunduğu kullanıcı klasörü. " + FOLDER_HELP)
+    subfolder: str = Field(default="", description="Seçilen klasörün içindeki alt klasör yolu, örneğin 'Faturalar'. Klasörün kendisi için boş bırak.")
+    pattern: str = Field(description=PATTERN_HELP)
+
+class MoveFilesParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    folder: FolderName = Field(description="Taşınacak dosyaların bulunduğu kullanıcı klasörü. " + FOLDER_HELP)
+    subfolder: str = Field(default="", description="Kaynak klasörün içindeki alt klasör yolu. Klasörün kendisi için boş bırak.")
+    pattern: str = Field(description=PATTERN_HELP)
+    dest_folder: FolderName = Field(description="Dosyaların taşınacağı kullanıcı klasörü. " + FOLDER_HELP)
+    dest_subfolder: str = Field(default="", description="Hedef klasörün içindeki alt klasör yolu, örneğin 'Faturalar\\2026'. Bu klasör önceden var olmalı; yoksa önce create_folder ile oluştur.")
+
 def get_known_folder(name: str) -> Path:
     value = KNOWN_FOLDERS.get(name)
     if value is None:
@@ -84,11 +112,15 @@ def resolve_path(folder, subfolder="") -> Path:
     return target
 
 
-def list_files(folder, subfolder="", pattern="*"):
+def _check_pattern(folder, subfolder, pattern):
     for forbidden_pattern in FORBIDDEN_PATTERNS:
         if forbidden_pattern in pattern:
             log_event("rejected", folder=folder, subfolder=subfolder, pattern=pattern, reason="Verilen pattern değeri uygun değil ve belirtilen yolun dışındaki konumlara da erişmeye izin veriyor.")
-            raise SecurityError(f"Kalıp içerisinde {FORBIDDEN_PATTERNS} karakterleri bulunamaz!")
+            raise SecurityError(f"Kalıp '{forbidden_pattern}' içeremez! Alt klasöre gitmek için subfolder kullan.")
+
+
+def list_files(folder, subfolder="", pattern="*"):
+    _check_pattern(folder, subfolder, pattern)
     path = resolve_path(folder, subfolder)
     if not path.exists():
         raise FileNotFoundError(f"{path} dosya yolu bulunamadı!")
@@ -145,6 +177,97 @@ def create_folder(folder, new_folder):
     }
 
 
+def _files_for_batch(folder, subfolder, pattern):
+    """Toplu işlem (silme/taşıma) için kalıba uyan DOSYALARI bulur.
+    Klasörleri dahil etmez. Hiç dosya yoksa ya da çok fazlaysa hata verir."""
+    _check_pattern(folder, subfolder, pattern)
+    path = resolve_path(folder, subfolder)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} dosya yolu bulunamadı!")
+    if not path.is_dir():
+        raise NotADirectoryError(f"{path} bir klasör değil!")
+    files = sorted((f for f in path.glob(pattern) if f.is_file()), key=lambda f: f.name.lower())
+    if len(files) == 0:
+        raise FileNotFoundError(f"{path} içinde '{pattern}' kalıbına uyan dosya yok.")
+    if len(files) > MAX_BATCH:
+        raise ValueError(
+            f"'{pattern}' kalıbına {len(files)} dosya uyuyor; tek seferde en fazla {MAX_BATCH} dosya "
+            "işlenebilir. Daha dar bir kalıp kullan."
+        )
+    return path, files
+
+
+def _name_list(files):
+    names = [f.name for f in files[:PREVIEW_NAMES]]
+    text = ", ".join(names)
+    if len(files) > PREVIEW_NAMES:
+        text += f" ... ve {len(files) - PREVIEW_NAMES} dosya daha"
+    return text
+
+
+def preview_delete_files(folder, pattern, subfolder=""):
+    path, files = _files_for_batch(folder, subfolder, pattern)
+    return (
+        f"{path} klasöründeki {len(files)} dosya Geri Dönüşüm Kutusu'na gönderilecek: "
+        f"{_name_list(files)}"
+    )
+
+
+def delete_files(folder, pattern, subfolder=""):
+    path, files = _files_for_batch(folder, subfolder, pattern)
+    deleted = []
+    for f in files:
+        send2trash(str(f))
+        deleted.append(f.name)
+    return {
+        "path": str(path),
+        "count": len(deleted),
+        "deleted": deleted,
+        "to_recycle_bin": True
+    }
+
+
+def _destination(dest_folder, dest_subfolder, source_path):
+    dest = resolve_path(dest_folder, dest_subfolder)
+    if not dest.exists():
+        raise FileNotFoundError(f"Hedef klasör {dest} bulunamadı! Önce create_folder ile oluştur.")
+    if not dest.is_dir():
+        raise NotADirectoryError(f"Hedef {dest} bir klasör değil!")
+    if dest == source_path:
+        raise ValueError("Kaynak ve hedef klasör aynı olamaz!")
+    return dest
+
+
+def preview_move_files(folder, pattern, dest_folder, subfolder="", dest_subfolder=""):
+    path, files = _files_for_batch(folder, subfolder, pattern)
+    dest = _destination(dest_folder, dest_subfolder, path)
+    existing = [f.name for f in files if (dest / f.name).exists()]
+    text = f"{path} klasöründeki {len(files)} dosya {dest} klasörüne taşınacak: {_name_list(files)}"
+    if existing:
+        text += f"\nHedefte aynı adla zaten bulunan {len(existing)} dosya ATLANACAK (üzerine yazılmaz)."
+    return text
+
+
+def move_files(folder, pattern, dest_folder, subfolder="", dest_subfolder=""):
+    path, files = _files_for_batch(folder, subfolder, pattern)
+    dest = _destination(dest_folder, dest_subfolder, path)
+    moved, skipped = [], []
+    for f in files:
+        target = dest / f.name
+        if target.exists():
+            skipped.append(f.name)
+            continue
+        shutil.move(str(f), str(target))
+        moved.append(f.name)
+    return {
+        "from": str(path),
+        "to": str(dest),
+        "count": len(moved),
+        "moved": moved,
+        "skipped": skipped
+    }
+
+
 register_tool(
     name="list_files",
     description=(
@@ -175,4 +298,36 @@ register_tool(
         "varsa hata verir. Dosya taşımadan önce hedef klasörü hazırlamak için de kullanılır. "
         "Klasör oluşturmak için run_powershell yerine bu aracı kullan."
     )
+)
+
+register_tool(
+    name="delete_files",
+    description=(
+        "Kullanıcı klasörlerinden birindeki, kalıba uyan DOSYALARI Geri Dönüşüm Kutusu'na gönderir "
+        "(kalıcı silmez, kullanıcı geri alabilir). Klasörleri silmez. Tek seferde en fazla 100 dosya. "
+        "Her kullanımda kullanıcıya hangi dosyaların silineceği gösterilir ve onay istenir. "
+        "'count' silinen dosya sayısını, 'deleted' adlarını gösterir. Kalıba uyan dosya yoksa hata "
+        "verir. Emin değilsen önce list_files ile ne silineceğine bak. Dosya silmek için "
+        "run_powershell kullanma; PowerShell ile silme yasaktır."
+    ),
+    func=delete_files,
+    risk_level=RiskLevel.APPROVAL,
+    params=DeleteFilesParams,
+    preview=preview_delete_files,
+)
+
+register_tool(
+    name="move_files",
+    description=(
+        "Kullanıcı klasörlerinden birindeki, kalıba uyan DOSYALARI başka bir kullanıcı klasörüne "
+        "(veya alt klasörüne) taşır. Klasörleri taşımaz. Tek seferde en fazla 100 dosya. Hedef "
+        "klasör önceden var olmalı; yoksa önce create_folder ile oluştur. Hedefte aynı adda dosya "
+        "varsa o dosya atlanır, üzerine yazılmaz. Her kullanımda kullanıcıya hangi dosyaların "
+        "nereye taşınacağı gösterilir ve onay istenir. 'moved' taşınanları, 'skipped' atlananları "
+        "gösterir. Dosya taşımak için run_powershell kullanma."
+    ),
+    func=move_files,
+    risk_level=RiskLevel.APPROVAL,
+    params=MoveFilesParams,
+    preview=preview_move_files,
 )

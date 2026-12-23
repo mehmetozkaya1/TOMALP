@@ -15,6 +15,15 @@ FORBIDDEN_COMMANDS = {
     "downloadstring": "İnternetten indirmek yasak.",
     "c:\\windows": "Sistem klasörü yasak.",
     "c:\\program files": "Sistem klasörü yasak.",
+    # Bu işlerin kendi araçları var; PowerShell ile yapılırsa güvenlik önlemleri atlanır
+    # (örneğin Remove-Item Geri Dönüşüm Kutusu'nu kullanmaz, dosyaları kalıcı siler).
+    "remove-item": "PowerShell ile dosya silmek yasak; delete_files aracını kullan.",
+    "move-item": "PowerShell ile dosya taşımak yasak; move_files aracını kullan.",
+    "stop-process": "PowerShell ile uygulama kapatmak yasak; close_app aracını kullan.",
+    "stop-computer": "PowerShell ile bilgisayarı kapatmak yasak; shutdown aracını kullan.",
+    "restart-computer": "PowerShell ile yeniden başlatmak yasak; shutdown aracını kullan.",
+    "shutdown": "PowerShell ile kapatma/yeniden başlatma yasak; shutdown aracını kullan.",
+    "taskkill": "PowerShell ile uygulama kapatmak yasak; close_app aracını kullan.",
 }
 
 

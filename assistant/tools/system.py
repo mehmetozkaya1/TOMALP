@@ -3,6 +3,7 @@ from typing import Literal
 import psutil
 import os
 import ctypes
+import subprocess
 
 from assistant.tools.registry import register_tool, RiskLevel
 
@@ -40,6 +41,24 @@ class OpenSettingsParams(BaseModel):
 
 class LockPcParams(BaseModel):
     # Bu aracın parametresi yok; yapay zeka {} göndermeli, başka bir şey gönderirse reddedilir.
+    model_config = ConfigDict(extra="forbid")
+
+class ShutdownParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["shutdown", "restart"] = Field(
+        default="shutdown",
+        description="'shutdown' bilgisayarı kapatır, 'restart' yeniden başlatır.",
+    )
+    delay_seconds: int = Field(
+        default=60, ge=30, le=3600,
+        description=(
+            "Kaç saniye sonra yapılacağı; en az 30, en fazla 3600 (1 saat). Kullanıcının "
+            "işlerini kaydedip gerekirse iptal edebilmesi için en az 30 saniye beklenir."
+        ),
+    )
+
+class CancelShutdownParams(BaseModel):
+    # Parametresi yok.
     model_config = ConfigDict(extra="forbid")
 
 def _ram_info():
@@ -135,6 +154,47 @@ def lock_pc():
         "locked": True
     }
 
+
+SHUTDOWN_ACTIONS = {
+    "shutdown": ("/s", "kapatılacak"),
+    "restart": ("/r", "yeniden başlatılacak"),
+}
+
+
+def preview_shutdown(action="shutdown", delay_seconds=60):
+    _, verb = SHUTDOWN_ACTIONS[action]
+    return (
+        f"Bilgisayar {delay_seconds} saniye sonra {verb}. Kaydedilmemiş işler kaybolabilir. "
+        "Bu süre içinde 'kapatmayı iptal et' denerek vazgeçilebilir."
+    )
+
+
+def shutdown(action="shutdown", delay_seconds=60):
+    flag, _ = SHUTDOWN_ACTIONS[action]
+    response = subprocess.run(
+        ["shutdown", flag, "/t", str(delay_seconds)],
+        capture_output=True, text=True, encoding="oem", errors="replace", timeout=15,
+    )
+    if response.returncode != 0:
+        raise OSError(f"Kapatma zamanlanamadı: {(response.stdout + response.stderr).strip()}")
+    return {
+        "action": action,
+        "delay_seconds": delay_seconds,
+        "scheduled": True
+    }
+
+
+def cancel_shutdown():
+    response = subprocess.run(
+        ["shutdown", "/a"],
+        capture_output=True, text=True, encoding="oem", errors="replace", timeout=15,
+    )
+    if response.returncode == 1116:
+        return {"cancelled": False, "message": "Zamanlanmış bir kapatma yoktu."}
+    if response.returncode != 0:
+        raise OSError(f"Kapatma iptal edilemedi: {(response.stdout + response.stderr).strip()}")
+    return {"cancelled": True, "message": "Zamanlanmış kapatma iptal edildi."}
+
 register_tool(
     "system_info",
     description=(
@@ -184,4 +244,33 @@ register_tool(
     func=lock_pc,
     risk_level=RiskLevel.SAFE,
     params=LockPcParams,
+)
+
+register_tool(
+    name="shutdown",
+    description=(
+        "Bilgisayarı belirli bir süre sonra kapatır (action='shutdown') veya yeniden başlatır "
+        "(action='restart'). Süre en az 30 saniye, varsayılan 60 saniyedir; bu sürede kullanıcı "
+        "işlerini kaydedebilir veya cancel_shutdown ile iptal edebilir. Her kullanımda kullanıcıdan "
+        "onay istenir. Bilgisayarı kilitlemek için değil (onun için lock_pc), kapatmak veya yeniden "
+        "başlatmak için kullanılır. Kapatmak için run_powershell kullanma; PowerShell ile kapatma "
+        "yasaktır."
+    ),
+    func=shutdown,
+    risk_level=RiskLevel.APPROVAL,
+    params=ShutdownParams,
+    preview=preview_shutdown,
+)
+
+register_tool(
+    name="cancel_shutdown",
+    description=(
+        "shutdown ile zamanlanmış bir kapatma veya yeniden başlatmayı iptal eder. Kullanıcı "
+        "'kapatmayı iptal et', 'dur, kapatma', 'vazgeçtim' gibi bir şey derse hemen kullan. "
+        "Parametre almaz, boş argüman ({}) gönder. Zamanlanmış kapatma yoksa cancelled=false döner; "
+        "bu bir hata değildir."
+    ),
+    func=cancel_shutdown,
+    risk_level=RiskLevel.SAFE,
+    params=CancelShutdownParams,
 )
