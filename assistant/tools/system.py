@@ -1,10 +1,23 @@
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 import psutil
+import os
 
 from assistant.tools.registry import register_tool, RiskLevel
 
 TOP_PROCESS_COUNT = 5
+SETTINGS_PAGES = {
+    "home": "ms-settings:",
+    "bluetooth": "ms-settings:bluetooth",
+    "wifi": "ms-settings:network-wifi",
+    "display": "ms-settings:display",
+    "sound": "ms-settings:sound",
+    "battery": "ms-settings:batterysaver",
+    "notifications": "ms-settings:notifications",
+    "background": "ms-settings:personalization-background",
+    "apps": "ms-settings:appsfeatures",
+    "update": "ms-settings:windowsupdate",
+}
 
 class SystemInfoParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -14,6 +27,15 @@ class SystemInfoParams(BaseModel):
         "(en çok bellek kullanan 5 program)."
     ))
 
+class OpenSettingsParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: Literal["home", "bluetooth", "wifi", "display", "sound", "battery", "notifications", "background", "apps", "update"] = Field(description=(
+        "Açılacak Ayarlar sayfası: 'home' (Ayarlar ana sayfası), 'bluetooth' (Bluetooth ve "
+        "cihazlar), 'wifi' (Wi-Fi / kablosuz ağ), 'display' (ekran, parlaklık, çözünürlük), "
+        "'sound' (ses), 'battery' (pil ve güç tasarrufu), 'notifications' (bildirimler), "
+        "'background' (masaüstü arka planı / duvar kağıdı), 'apps' (yüklü uygulamalar), "
+        "'update' (Windows Update)."
+    ))
 
 def _ram_info():
     info = psutil.virtual_memory()
@@ -88,6 +110,17 @@ def system_info(kind):
             result = _top_processes()
     return result
 
+
+def open_settings(page):
+    setting_page = SETTINGS_PAGES.get(page)
+    if setting_page is None:
+        raise ValueError(f"{page} isimli bir ayar sayfası yok. Ayar sayfaları: {', '.join(SETTINGS_PAGES.keys())}")
+    os.startfile(setting_page)
+    return {
+        "page": page,
+        "opened": True
+    }
+
 register_tool(
     "system_info",
     description=(
@@ -107,4 +140,20 @@ register_tool(
     func=system_info,
     risk_level=RiskLevel.SAFE,
     params=SystemInfoParams,
+)
+
+register_tool(
+    name="open_settings",
+    description=(
+        "Windows Ayarlar uygulamasını istenen sayfada açar: Bluetooth, Wi-Fi, ekran, ses, pil, "
+        "bildirimler, arka plan, uygulamalar veya Windows Update. Yalnızca sayfayı gösterir, "
+        "hiçbir ayarı kendisi değiştirmez; değişikliği kullanıcı yapar. Kullanıcı bir ayarı "
+        "açmak/kapatmak veya değiştirmek istediğinde (örneğin 'Bluetooth'u aç', 'parlaklığı "
+        "düşür') ilgili sayfayı aç ve ayarı oradan değiştirebileceğini söyle; ayarı "
+        "run_powershell ile değiştirmeye çalışma. Listede olmayan bir sayfa istenirse en yakın "
+        "sayfayı ya da 'home'u aç."
+    ),
+    func=open_settings,
+    risk_level=RiskLevel.SAFE,
+    params=OpenSettingsParams
 )
