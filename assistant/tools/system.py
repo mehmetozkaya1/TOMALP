@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 import psutil
 import os
+import ctypes
 
 from assistant.tools.registry import register_tool, RiskLevel
 
@@ -36,6 +37,10 @@ class OpenSettingsParams(BaseModel):
         "'background' (masaüstü arka planı / duvar kağıdı), 'apps' (yüklü uygulamalar), "
         "'update' (Windows Update)."
     ))
+
+class LockPcParams(BaseModel):
+    # Bu aracın parametresi yok; yapay zeka {} göndermeli, başka bir şey gönderirse reddedilir.
+    model_config = ConfigDict(extra="forbid")
 
 def _ram_info():
     info = psutil.virtual_memory()
@@ -121,6 +126,15 @@ def open_settings(page):
         "opened": True
     }
 
+
+def lock_pc():
+    result = ctypes.windll.user32.LockWorkStation()
+    if result == 0:
+        raise OSError("Bilgisayar kilitlenemedi!")
+    return {
+        "locked": True
+    }
+
 register_tool(
     "system_info",
     description=(
@@ -156,4 +170,18 @@ register_tool(
     func=open_settings,
     risk_level=RiskLevel.SAFE,
     params=OpenSettingsParams
+)
+
+register_tool(
+    name="lock_pc",
+    description=(
+        "Bilgisayarı kilitler (Win+L ile aynı): kilit ekranına geçer. Açık programlar ve "
+        "dosyalar olduğu gibi kalır, hiçbir veri kaybolmaz; kullanıcı şifresiyle geri döner. "
+        "Parametre almaz, boş argüman ({}) gönder. Kullanıcı 'bilgisayarı kilitle', 'ekranı "
+        "kilitle' gibi bir şey istediğinde kullan. Bilgisayarı kapatmak, yeniden başlatmak veya "
+        "oturumu kapatmak için kullanılmaz."
+    ),
+    func=lock_pc,
+    risk_level=RiskLevel.SAFE,
+    params=LockPcParams,
 )

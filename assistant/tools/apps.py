@@ -1,8 +1,13 @@
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
+from urllib.parse import quote_plus
 import os
+import webbrowser
 
 from assistant.tools.registry import register_tool, RiskLevel
+
+SEARCH_URL = "https://www.google.com/search?q="
+MAX_QUERY_CHARS = 200
 
 APPS = {
     "notepad": "notepad.exe",
@@ -25,6 +30,17 @@ class OpenAppParams(BaseModel):
         )
     )
 
+class WebSearchParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(
+        max_length=MAX_QUERY_CHARS,
+        description=(
+            "Aranacak metin, kullanıcının söylediği gibi; örneğin 'istanbul hava durumu' veya "
+            "'C# dersleri'. Boş olamaz, en fazla 200 karakter. Web adresi değil, arama "
+            "kelimeleri yaz."
+        ),
+    )
+
 def open_app(name):
     app_name = APPS.get(name)
     if app_name is None:
@@ -33,6 +49,17 @@ def open_app(name):
     return {
         "app": name,
         "started": True
+    }
+
+def web_search(query):
+    if query is None or query.strip() == "":
+        raise ValueError("Aranacak metin boş olamaz!")
+    url = SEARCH_URL + quote_plus(query.strip())
+    webbrowser.open(url)
+    return {
+        "query": query,
+        "url": url,
+        "opened": True
     }
 
 register_tool(
@@ -48,4 +75,18 @@ register_tool(
     func=open_app,
     risk_level=RiskLevel.SAFE,
     params=OpenAppParams,
+)
+
+register_tool(
+    name="web_search",
+    description=(
+        "Varsayılan tarayıcıda Google araması açar ve sonuçları kullanıcıya gösterir. "
+        "Sonuçları senin okumanı sağlamaz; sadece arama sayfasını açar. 'url' açılan adresi, "
+        "'opened' tarayıcının açıldığını gösterir. Kullanıcı bir şeyi internette aramak, "
+        "araştırmak veya 'Google'da bak' demek istediğinde kullan. Tarayıcıyı açmak için "
+        "open_app'i, arama için bunu kullan; run_powershell ile tarayıcı açmaya çalışma."
+    ),
+    func=web_search,
+    risk_level=RiskLevel.SAFE,
+    params=WebSearchParams,
 )
