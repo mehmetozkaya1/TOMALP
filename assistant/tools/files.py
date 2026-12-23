@@ -17,6 +17,7 @@ KNOWN_FOLDERS = {
     "Videos": "My Video"
 }
 FORBIDDEN_PATTERNS = ["\\", "/", "..", "**"]
+FORBIDDEN_CHARS = ["<", ">", ":", '"', "|", "?", "*"]
 MAX_ITEMS = 50
 
 class SecurityError(Exception):
@@ -46,6 +47,22 @@ class ListFilesParams(BaseModel):
             "alt klasöre gitmek için subfolder kullan."
         ),
     )
+
+class CreateFolderParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    folder: Literal["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"] = Field(
+        description=(
+            "Yeni klasörün içinde oluşturulacağı kullanıcı klasörü. Türkçe adları İngilizce "
+            "karşılığına çevir: Masaüstü=Desktop, Belgeler=Documents, İndirilenler=Downloads, "
+            "Resimler=Pictures, Müzik=Music, Videolar=Videos."
+        )
+    )
+    new_folder: str = Field(description=(
+        "Oluşturulacak klasörün adı veya iç içe yolu, örneğin 'Faturalar' ya da "
+        "'Faturalar\\2026\\Aralık'. İç içe yolda eksik ara klasörler de oluşturulur. "
+        "Boş olamaz; < > : \" | ? * karakterlerini içeremez; '..' ile seçilen klasörün "
+        "dışına çıkamaz."
+    ))
 
 def get_known_folder(name: str) -> Path:
     value = KNOWN_FOLDERS.get(name)
@@ -106,6 +123,30 @@ def list_files(folder, subfolder="", pattern="*"):
 
     return all_files_dict
 
+
+def create_folder(folder, new_folder):
+    if new_folder is None or new_folder.strip() == "":
+        raise ValueError("Oluşturulacak klasör ismi boş olamaz!")
+    for char in FORBIDDEN_CHARS:
+        if char in new_folder:
+            raise ValueError(f"Verilen dosya adında geçersiz karakter ({char}) bulunuyor, verilen karakterler bulunmamalı: {FORBIDDEN_CHARS}")
+    path = resolve_path(folder, new_folder)
+    if path.exists():
+        if path.is_dir():
+            return {
+                "path": None,
+                "created": False
+            }
+        else:
+            raise FileExistsError(f"{path} dosyası zaten bulunuyor.")
+
+    path.mkdir(parents=True)
+    return {
+        "path": str(path),
+        "created": True
+    }
+
+
 register_tool(
     name="list_files",
     description=(
@@ -120,4 +161,20 @@ register_tool(
     func=list_files,
     risk_level=RiskLevel.SAFE,
     params=ListFilesParams
+)
+
+register_tool(
+    name="create_folder",
+    func=create_folder,
+    risk_level=RiskLevel.SAFE,
+    params=CreateFolderParams,
+    description=(
+        "Kullanıcının kendi klasörlerinden birinin (Masaüstü, Belgeler, İndirilenler, Resimler, "
+        "Müzik, Videolar) içinde yeni bir klasör oluşturur. İç içe yol verilirse eksik ara "
+        "klasörleri de oluşturur. 'path' oluşturulan klasörün tam yolunu, 'created' klasörün yeni "
+        "oluşturulup oluşturulmadığını gösterir: klasör zaten varsa hiçbir şey değiştirmez ve "
+        "created=false döner; bu bir hata değildir, işleme devam edebilirsin. Aynı adda bir dosya "
+        "varsa hata verir. Dosya taşımadan önce hedef klasörü hazırlamak için de kullanılır. "
+        "Klasör oluşturmak için run_powershell yerine bu aracı kullan."
+    )
 )
