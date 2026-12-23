@@ -34,7 +34,13 @@ def _truncate(text):
 
 class RunPowershellParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    command: str = Field(description="Çalıştırılacak powershell komutu.")
+    command: str = Field(
+        description=(
+            "Windows PowerShell 5.1'de çalıştırılacak komut, tek satır. Birden fazla komut "
+            "';' ile ayrılabilir. Komut etkileşimli olmamalı (kullanıcıdan girdi beklememeli) "
+            "ve 30 saniye içinde bitmelidir."
+        )
+    )
 
 def run_powershell(command: str) -> ShellResult:
     start_time = time.perf_counter()
@@ -60,7 +66,13 @@ def run_powershell(command: str) -> ShellResult:
 
 register_tool(
     name="run_powershell",
-    description="Powershell komutlarını çalıştırır. Yalnızca diğer araçlardan hiçbiri isteği karşılamıyorsa kullan. Her kullanımda kullanıcıdan onay istenir.",
+    description=(
+        "Bir PowerShell komutu çalıştırır ve çıktısını (stdout), hata çıktısını (stderr) ve çıkış "
+        "kodunu döndürür; çıkış kodu 0 ise komut başarılıdır. SON ÇARE aracıdır: yalnızca diğer "
+        "araçlardan hiçbiri isteği karşılamıyorsa kullan. Örneğin dosya listelemek için bunu değil "
+        "list_files'ı kullan. Her kullanımda kullanıcıdan onay istenir. Çıktı 2000 karakterden "
+        "uzunsa kesilir, komut 30 saniyede bitmezse durdurulur."
+    ),
     func=run_powershell,
     risk_level=RiskLevel.APPROVAL,
     params=RunPowershellParams
