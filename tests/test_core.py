@@ -130,9 +130,12 @@ def test_run_chat_session(monkeypatch, capsys, chat):
     main_module.run_chat()
     out = capsys.readouterr().out
     assert chat["handled"] == ["Not defterini aç", "Onu sil", "Bozuk"]   # boş satır gönderilmedi
-    assert "Asistan: Tamam." in out and '"started": true' in out
-    assert "Asistan: Hangi dosyayı?" in out
-    assert "Asistan: Model hatası: çöktü" in out
+    assert "✓ TOMALP: Tamam." in out and '"started": true' in out
+    assert "? TOMALP: Hangi dosyayı?" in out
+    assert "! TOMALP: Model hatası: çöktü" in out
+    assert "████████╗" in out                       # giriş ekranındaki TOMALP yazısı
+    assert "✓ Hazır" in out                          # ısınma bitti mesajı
+    assert "Görüşmek üzere!" in out
 
 
 def test_commands_do_not_reach_model(monkeypatch, capsys, chat):
@@ -166,3 +169,33 @@ def test_run_chat_model_unavailable(capsys, chat):
     chat["warm_error"] = LLMError("Ollama'ya bağlanılamadı")
     main_module.run_chat()          # input hiç istenmemeli, düzgünce bitmeli
     assert "Model başlatılamadı" in capsys.readouterr().out
+
+
+# ---------- CLI görünümü (cli_ui) ----------
+
+from assistant import cli_ui
+
+
+def test_reply_with_brackets_is_not_treated_as_markup(capsys):
+    # Dosya adlarında '[' olabilir; rich bunu renk kodu sanıp yutmamalı.
+    cli_ui.print_reply(Reply(kind="error", message="Yapılamadı: [bold]rapor[1].pdf bulunamadı"))
+    assert "[bold]rapor[1].pdf" in capsys.readouterr().out
+
+
+def test_approval_box_shows_preview(monkeypatch, capsys):
+    feed_input(monkeypatch, ["e"])
+    ok = cli_ui.approval_box("delete_files", {"folder": "Downloads", "pattern": "*.tmp"},
+                             "Aracın kendi risk seviyesi.\n2 dosya Geri Dönüşüm Kutusu'na gönderilecek: a.tmp, b.tmp")
+    out = capsys.readouterr().out
+    assert ok is True
+    assert "Onay gerekiyor" in out
+    assert "2 dosya Geri Dönüşüm Kutusu'na gönderilecek: a.tmp, b.tmp" in out
+    assert "delete_files" in out
+
+
+def test_approval_stops_thinking_spinner(monkeypatch):
+    feed_input(monkeypatch, ["h"])
+    cli_ui.start_thinking()
+    assert cli_ui.current_status is not None
+    assert cli_ui.approval_box("shutdown", {}, "x\nBilgisayar kapatılacak") is False
+    assert cli_ui.current_status is None          # animasyon soruyla karışmasın diye durdu

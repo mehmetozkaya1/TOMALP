@@ -4,3 +4,4 @@ send2trash
 pytest
 requests
 pyyaml
+rich

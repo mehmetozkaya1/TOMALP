@@ -1,6 +1,8 @@
 import json
 import sys
+import time
 
+from assistant import cli_ui as ui
 from assistant.llm import OllamaClient, load_config
 from assistant.errors import LLMError
 from assistant.tools import registry
@@ -16,17 +18,10 @@ COMMANDS = {
     "/cik": "Çıkar ('q' de olur)",
 }
 
+
 def cli_approver(tool_name, args, reason):
-    print(f"Araç Adı: {tool_name}")
-    print(f"Argümanlar: {args}")
-    print(f"Neden: {reason}")
-
-    user_input = input("Onaylıyor musun? (e/h): ")
-    user_input = user_input.strip().lower()
-
-    if user_input == "e" or user_input == "evet":
-        return True
-    return False
+    # Onay kutusunu cli_ui çiziyor; sadece 'e' / 'evet' onay sayılır.
+    return ui.approval_box(tool_name, args, reason)
 
 
 def print_result(result):
@@ -66,56 +61,43 @@ def run_cli():
         print_result(result)
 
 
-def print_reply(reply):
-    print(f"Asistan: {reply.message}")
-    if reply.kind == "done":
-        print(f"(Araç: {reply.tool}, argümanlar: {reply.args})")
-        print(json.dumps(reply.result["result"], ensure_ascii=False, indent=2))
-
-
-def print_help():
-    print("Komutlar:")
-    for name, description in COMMANDS.items():
-        print(f"  {name:9} {description}")
-    print("Bunların dışında yazdığın her cümle asistana gider.")
-
-
 def run_command(command):
     """Bir '/' komutunu işler. Sohbete devam edilecekse True, çıkılacaksa False döndürür."""
     command = command.strip().lower()
     if command == "/cik":
         return False
     if command == "/yardim":
-        print_help()
+        ui.print_help(COMMANDS)
     elif command == "/manuel":
         run_cli()
-        print("Sohbet moduna dönüldü.")
+        ui.info("Sohbet moduna dönüldü.")
     elif command == "/ses":
-        print("Sesli mod henüz hazır değil.")
+        ui.info("Sesli mod henüz hazır değil.", style="yellow")
     elif command == "/arayuz":
-        print("Arayüz henüz hazır değil.")
+        ui.info("Arayüz henüz hazır değil.", style="yellow")
     else:
-        print(f"Bilinmeyen komut: {command}. Komutları görmek için /yardim yazın.")
+        ui.info(f"Bilinmeyen komut: {command}. Komutları görmek için /yardim yazın.", style="yellow")
     return True
 
 
 def run_chat():
-    client = OllamaClient(load_config()["llm"])
-    assistant = Assistant(client, cli_approver)
-    print("Model yükleniyor (ilk seferde 30-40 sn sürebilir)...")
+    config = load_config()["llm"]
+    assistant = Assistant(OllamaClient(config), cli_approver)
+    ui.show_banner(config["model"])
+
+    start = time.perf_counter()
     try:
-        assistant.warm_up()
+        with ui.warming_up():
+            assistant.warm_up()
     except LLMError as e:
-        print(f"Model başlatılamadı: {e}")
+        ui.warm_up_failed(e)
         return
-    print("Hazır. Komutlar için /yardim, çıkmak için q yaz.")
+    ui.ready(time.perf_counter() - start)
 
     while True:
-        print()
         try:
-            user_text = input("Sen: ").strip()
+            user_text = ui.ask_user().strip()
         except (EOFError, KeyboardInterrupt):
-            print()
             break
         if user_text.lower() == "q":
             break
@@ -126,15 +108,23 @@ def run_chat():
                 break
             continue
 
-        print_reply(assistant.handle(user_text))
+        start = time.perf_counter()
+        ui.start_thinking()
+        try:
+            reply = assistant.handle(user_text)
+        finally:
+            ui.stop_thinking()   # onay sorusu geldiyse zaten durdurulmuştu
+        ui.print_reply(reply, time.perf_counter() - start)
+
+    ui.goodbye()
 
 
 if __name__ == "__main__":
     if "--manual" in sys.argv:
-        run_cli() # eski mod: araç adı + JSON
+        run_cli()      # eski mod: araç adı + JSON
     elif "--ses" in sys.argv:
         print("Sesli mod henüz hazır değil.")
     elif "--arayuz" in sys.argv:
         print("Arayüz henüz hazır değil.")
     else:
-        run_chat() # varsayılan: Türkçe cümle
+        run_chat()     # varsayılan: Türkçe cümle
