@@ -40,9 +40,6 @@ def _run_steps(tool_name, args, approver):
         return _make_result(tool_name, "rejected", error=reason)
 
     if level == RiskLevel.APPROVAL:
-        # Önizleme: Kullanıcıya neyi onayladığını SOMUT olarak göstermek için
-        # (örneğin "şu 4 dosya silinecek: ..."). Önizleme hata verirse (dosya yok,
-        # uygulama çalışmıyor vb.) kullanıcıya hiç sorulmadan durulur.
         if tool.preview is not None:
             try:
                 preview_text = tool.preview(**clean_args)

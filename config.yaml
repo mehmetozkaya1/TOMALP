@@ -1,5 +1,7 @@
 llm:
-  base_url: "http://localhost:11434"
+  # "localhost" DEĞİL: Windows'ta localhost önce IPv6'ya (::1) çözülür, Ollama ise sadece
+  # IPv4'te dinler; her istekte ~2 sn bekleme olur. 127.0.0.1 doğrudan bağlanır.
+  base_url: "http://127.0.0.1:11434"
   model: "qwen3.5:9b"
   temperature: 0
   num_ctx: 8192

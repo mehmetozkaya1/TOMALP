@@ -1,0 +1,168 @@
+"""Ortak çekirdek (Assistant) ve CLI sohbet modu testleri. Gerçek model kullanılmaz."""
+import pytest
+
+import assistant.core as core_module
+import assistant.main as main_module
+from assistant.brain import Decision
+from assistant.core import Assistant, Reply
+from assistant.errors import LLMError
+
+
+class FakeClient:
+    """Sırayla cevap veren sahte LLM istemcisi (route cevabı, sonra gerekirse argüman cevabı)."""
+
+    def __init__(self, *answers, error=None):
+        self.answers = list(answers)
+        self.error = error
+        self.calls = 0
+
+    def chat(self, messages, schema=None):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return self.answers.pop(0)
+
+
+# ---------- Assistant.handle (gerçek think + gerçek execute, yan etkiler conftest'te engelli) ----------
+
+def test_handle_safe_tool_runs(startfile):
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"})
+    reply = Assistant(client, approver=None).handle("Not defterini aç")
+    assert reply.kind == "done" and reply.message == "Tamam."
+    assert reply.tool == "open_app" and reply.args == {"name": "notepad"}
+    assert reply.result["status"] == "ok"
+    assert startfile.calls == [("notepad.exe",)]
+
+
+@pytest.mark.parametrize("kind", ["clarify", "refuse"])
+def test_handle_clarify_refuse(kind):
+    reply = Assistant(FakeClient({"action": kind, "message": "Neyi?"}), approver=None).handle("Onu sil")
+    assert reply == Reply(kind=kind, message="Neyi?")
+
+
+def test_handle_uses_given_approver(fake_run, no):
+    client = FakeClient({"action": "shutdown", "message": ""}, {"action": "shutdown", "delay_seconds": 60})
+    reply = Assistant(client, approver=no).handle("Bilgisayarı kapat")
+    assert no.asked                                   # bu modun onaylayıcısı kullanıldı
+    assert reply.kind == "error" and reply.message.startswith("İptal edildi:")
+    assert fake_run.calls == []                       # kapatma komutu çalışmadı
+
+
+def test_handle_approved(fake_run, yes):
+    client = FakeClient({"action": "shutdown", "message": ""}, {"action": "shutdown", "delay_seconds": 60})
+    reply = Assistant(client, approver=yes).handle("Bilgisayarı kapat")
+    assert reply.kind == "done"
+    assert fake_run.commands == [["shutdown", "/s", "/t", "60"]]
+
+
+def test_handle_tool_error(folders):
+    client = FakeClient({"action": "list_files", "message": ""}, {"folder": "Desktop", "subfolder": "Yok"})
+    reply = Assistant(client, approver=None).handle("Masaüstünde Yok klasöründe ne var")
+    assert reply.kind == "error" and reply.message.startswith("Yapılamadı: FileNotFoundError")
+
+
+def test_handle_model_error():
+    reply = Assistant(FakeClient(error=LLMError("bağlanılamadı")), approver=None).handle("Not defterini aç")
+    assert reply == Reply(kind="error", message="Model hatası: bağlanılamadı")
+
+
+@pytest.mark.parametrize("text", [None, "", "   "])
+def test_handle_empty_input_does_not_call_model(text):
+    client = FakeClient()
+    reply = Assistant(client, approver=None).handle(text)
+    assert reply.kind == "error"
+    assert client.calls == 0
+
+
+def test_warm_up_raises_on_error():
+    with pytest.raises(LLMError):
+        Assistant(FakeClient(error=LLMError("kapalı")), approver=None).warm_up()
+
+
+def test_core_does_not_print(capsys, startfile):
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"})
+    a = Assistant(client, approver=None)
+    a.handle("Not defterini aç")
+    assert capsys.readouterr().out == ""              # arayüz/ses modunda terminal yok
+
+
+# ---------- CLI sohbet modu ----------
+
+def feed_input(monkeypatch, answers):
+    answers = iter(answers)
+
+    def fake_input(prompt=""):
+        answer = next(answers)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+
+@pytest.fixture
+def chat(monkeypatch):
+    """run_chat'i gerçek model olmadan çalıştırır: OllamaClient ve Assistant.handle sahte."""
+    state = {"replies": {}, "handled": [], "warm_error": None}
+    monkeypatch.setattr(main_module, "OllamaClient", lambda cfg: object())
+
+    def fake_warm_up(self):
+        if state["warm_error"]:
+            raise state["warm_error"]
+
+    def fake_handle(self, text):
+        state["handled"].append(text)
+        return state["replies"][text]
+
+    monkeypatch.setattr(core_module.Assistant, "warm_up", fake_warm_up)
+    monkeypatch.setattr(core_module.Assistant, "handle", fake_handle)
+    return state
+
+
+def test_run_chat_session(monkeypatch, capsys, chat):
+    chat["replies"] = {
+        "Not defterini aç": Reply(kind="done", message="Tamam.", tool="open_app", args={"name": "notepad"},
+                                  result={"status": "ok", "result": {"app": "notepad", "started": True}}),
+        "Onu sil": Reply(kind="clarify", message="Hangi dosyayı?"),
+        "Bozuk": Reply(kind="error", message="Model hatası: çöktü"),
+    }
+    feed_input(monkeypatch, ["Not defterini aç", "", "Onu sil", "Bozuk", "Q"])
+    main_module.run_chat()
+    out = capsys.readouterr().out
+    assert chat["handled"] == ["Not defterini aç", "Onu sil", "Bozuk"]   # boş satır gönderilmedi
+    assert "Asistan: Tamam." in out and '"started": true' in out
+    assert "Asistan: Hangi dosyayı?" in out
+    assert "Asistan: Model hatası: çöktü" in out
+
+
+def test_commands_do_not_reach_model(monkeypatch, capsys, chat):
+    feed_input(monkeypatch, ["/yardim", "/ses", "/arayuz", "/bilinmeyen", "/cik", "buraya gelinmemeli"])
+    main_module.run_chat()
+    out = capsys.readouterr().out
+    assert chat["handled"] == []
+    for name in main_module.COMMANDS:
+        assert name in out                            # yardım bütün komutları listeler
+    assert "Sesli mod henüz hazır değil." in out
+    assert "Arayüz henüz hazır değil." in out
+    assert "Bilinmeyen komut: /bilinmeyen" in out
+
+
+def test_manual_command_returns_to_chat(monkeypatch, capsys, chat):
+    chat["replies"] = {"Onu sil": Reply(kind="clarify", message="Hangi dosyayı?")}
+    feed_input(monkeypatch, ["/manuel", "q", "Onu sil", "q"])   # manuelden çık, sohbete devam
+    main_module.run_chat()
+    out = capsys.readouterr().out
+    assert "Sohbet moduna dönüldü." in out
+    assert chat["handled"] == ["Onu sil"]
+
+
+@pytest.mark.parametrize("stop", [EOFError(), KeyboardInterrupt()])
+def test_run_chat_exits_cleanly(monkeypatch, chat, stop):
+    feed_input(monkeypatch, [stop])
+    main_module.run_chat()
+
+
+def test_run_chat_model_unavailable(capsys, chat):
+    chat["warm_error"] = LLMError("Ollama'ya bağlanılamadı")
+    main_module.run_chat()          # input hiç istenmemeli, düzgünce bitmeli
+    assert "Model başlatılamadı" in capsys.readouterr().out
