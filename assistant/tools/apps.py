@@ -144,6 +144,10 @@ register_tool(
     func=open_app,
     risk_level=RiskLevel.SAFE,
     params=OpenAppParams,
+    summary=(
+        "İzin verilen uygulamalardan birini açar: Not Defteri, Hesap Makinesi, Paint, "
+        "Dosya Gezgini, Chrome, Edge, Word; bunların dışındaki uygulamalar açılamaz."
+    )
 )
 
 register_tool(
@@ -161,6 +165,10 @@ register_tool(
     risk_level=RiskLevel.APPROVAL,
     params=CloseAppParams,
     preview=preview_close_app,
+    summary=(
+        "Çalışan izinli bir uygulamayı kapatır: Not Defteri, Hesap Makinesi, Paint, Chrome, "
+        "Edge, Word; Dosya Gezgini ve diğer uygulamalar kapatılamaz."
+    )
 )
 
 register_tool(
@@ -175,4 +183,5 @@ register_tool(
     func=web_search,
     risk_level=RiskLevel.SAFE,
     params=WebSearchParams,
+    summary="Tarayıcıda Google araması açar; kullanıcı bir şeyi internette aramak veya araştırmak istediğinde kullan."
 )

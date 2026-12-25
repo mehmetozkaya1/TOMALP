@@ -214,6 +214,10 @@ register_tool(
     func=system_info,
     risk_level=RiskLevel.SAFE,
     params=SystemInfoParams,
+    summary=(
+        "RAM, disk doluluğu, pil durumu veya en çok bellek kullanan programları okur; "
+        "bilgisayarın durumu ya da yavaşlığı sorulduğunda kullan."
+    )
 )
 
 register_tool(
@@ -229,7 +233,11 @@ register_tool(
     ),
     func=open_settings,
     risk_level=RiskLevel.SAFE,
-    params=OpenSettingsParams
+    params=OpenSettingsParams,
+    summary=(
+        "Windows Ayarlar'ı ilgili sayfada açar (Bluetooth, Wi-Fi, ekran/parlaklık, ses, pil, "
+        "bildirimler, arka plan, uygulamalar, güncelleme); ayarı kendisi değiştirmez."
+    )
 )
 
 register_tool(
@@ -244,6 +252,7 @@ register_tool(
     func=lock_pc,
     risk_level=RiskLevel.SAFE,
     params=LockPcParams,
+    summary="Bilgisayarı kilitler (Win+L); kapatmak veya yeniden başlatmak için değil."
 )
 
 register_tool(
@@ -260,6 +269,7 @@ register_tool(
     risk_level=RiskLevel.APPROVAL,
     params=ShutdownParams,
     preview=preview_shutdown,
+    summary="Bilgisayarı belirli bir süre sonra kapatır veya yeniden başlatır."
 )
 
 register_tool(
@@ -273,4 +283,5 @@ register_tool(
     func=cancel_shutdown,
     risk_level=RiskLevel.SAFE,
     params=CancelShutdownParams,
+    summary="Zamanlanmış kapatma veya yeniden başlatmayı iptal eder ('vazgeçtim', 'kapanmasın' gibi)."
 )

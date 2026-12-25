@@ -73,5 +73,9 @@ register_tool(
     ),
     func=run_powershell,
     risk_level=RiskLevel.APPROVAL,
-    params=RunPowershellParams
+    params=RunPowershellParams,
+    summary=(
+        "PowerShell komutu çalıştırır; SON ÇARE: yalnızca listedeki diğer araçların hiçbiri "
+        "isteği karşılamıyorsa kullan (örneğin IP adresi, Windows sürümü)."
+    )
 )

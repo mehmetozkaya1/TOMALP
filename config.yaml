@@ -1,0 +1,7 @@
+llm:
+  base_url: "http://localhost:11434"
+  model: "qwen3.5:9b"
+  temperature: 0
+  num_ctx: 8192
+  keep_alive: "30m"
+  timeout_sec: 120

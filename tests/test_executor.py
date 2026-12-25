@@ -43,7 +43,9 @@ class Counter:
 
 def add_fake_tool(monkeypatch, name, func, risk, preview=None):
     # monkeypatch.setitem: test bitince sahte araç katalogdan otomatik silinir.
-    monkeypatch.setitem(registry.TOOLS, name, Tool(name, "test aracı", func, risk, NumParams, preview))
+    tool = Tool(name=name, description="test aracı", func=func, risk=risk, params=NumParams,
+                summary="Test aracı.", preview=preview)
+    monkeypatch.setitem(registry.TOOLS, name, tool)
 
 
 # ---------- Koruma ----------
@@ -74,6 +76,8 @@ def test_risky_tools_with_preview():
 def test_tool_definition_is_complete(name):
     tool = registry.get_tool(name)
     assert tool.description.strip() != ""
+    assert tool.summary.strip() != ""
+    assert len(tool.summary) < len(tool.description)   # özet, uzun açıklamadan kısa olmalı
     assert tool.params.model_config.get("extra") == "forbid"
     schema = tool.params.model_json_schema()  # LLM'e verilecek şema üretilebilmeli
     for field_name, field in schema.get("properties", {}).items():
@@ -88,18 +92,24 @@ def test_get_tool_unknown_returns_none():
 
 def test_register_duplicate_name_rejected():
     with pytest.raises(ValueError, match="zaten mevcut"):
-        register_tool("list_files", "x", print, RiskLevel.SAFE, NumParams)
+        register_tool(name="list_files", description="x", func=print, risk_level=RiskLevel.SAFE,
+                      params=NumParams, summary="Listeler.")
 
 
-@pytest.mark.parametrize("risk, params, preview", [
-    ("serbest", NumParams, None),     # risk seviyesi RiskLevel değil
-    (RiskLevel.SAFE, dict, None),     # params pydantic modeli değil
-    (RiskLevel.SAFE, NumParams(n=1), None),  # sınıf değil, nesne
-    (RiskLevel.SAFE, NumParams, "metin"),    # preview fonksiyon değil
+@pytest.mark.parametrize("risk, params, summary, preview, message", [
+    ("serbest", NumParams, "Özet.", None, "risk seviyesi"),       # RiskLevel değil
+    (RiskLevel.SAFE, dict, "Özet.", None, "BaseModel"),           # pydantic modeli değil
+    (RiskLevel.SAFE, NumParams(n=1), "Özet.", None, "BaseModel"), # sınıf değil, nesne
+    (RiskLevel.SAFE, NumParams, "Özet.", "metin", "fonksiyon"),   # preview fonksiyon değil
+    (RiskLevel.SAFE, NumParams, "", None, "özeti"),               # özet boş
+    (RiskLevel.SAFE, NumParams, "   ", None, "özeti"),            # özet sadece boşluk
+    (RiskLevel.SAFE, NumParams, None, None, "özeti"),             # özet yok
 ])
-def test_register_invalid_definition_rejected(risk, params, preview):
-    with pytest.raises(ValueError):
-        register_tool("gecersiz_test_araci", "x", print, risk, params, preview)
+def test_register_invalid_definition_rejected(risk, params, summary, preview, message):
+    # match: hatanın DOĞRU kontrolden geldiğinden emin olmak için mesaja bakıyoruz.
+    with pytest.raises(ValueError, match=message):
+        register_tool(name="gecersiz_test_araci", description="x", func=print, risk_level=risk,
+                      params=params, summary=summary, preview=preview)
     assert "gecersiz_test_araci" not in registry.TOOLS
 
 

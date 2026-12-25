@@ -281,7 +281,11 @@ register_tool(
     ),
     func=list_files,
     risk_level=RiskLevel.SAFE,
-    params=ListFilesParams
+    params=ListFilesParams,
+    summary=(
+        "Kullanıcı klasörlerindeki (Masaüstü, Belgeler, İndirilenler, Resimler, Müzik, Videolar) "
+        "dosyaları listeler, arar veya sayar; hiçbir şeyi değiştirmez."
+    )
 )
 
 register_tool(
@@ -297,6 +301,10 @@ register_tool(
         "created=false döner; bu bir hata değildir, işleme devam edebilirsin. Aynı adda bir dosya "
         "varsa hata verir. Dosya taşımadan önce hedef klasörü hazırlamak için de kullanılır. "
         "Klasör oluşturmak için run_powershell yerine bu aracı kullan."
+    ),
+    summary=(
+        "Kullanıcı klasörlerinden birinin içinde yeni klasör oluşturur "
+        "('... diye klasör aç' da oluştur anlamına gelir)."
     )
 )
 
@@ -314,6 +322,10 @@ register_tool(
     risk_level=RiskLevel.APPROVAL,
     params=DeleteFilesParams,
     preview=preview_delete_files,
+    summary=(
+        "Kullanıcı klasörlerindeki, kalıba uyan dosyaları Geri Dönüşüm Kutusu'na gönderir "
+        "(silme, temizleme istekleri)."
+    )
 )
 
 register_tool(
@@ -330,4 +342,5 @@ register_tool(
     risk_level=RiskLevel.APPROVAL,
     params=MoveFilesParams,
     preview=preview_move_files,
+    summary="Kullanıcı klasörlerindeki, kalıba uyan dosyaları başka bir kullanıcı klasörüne taşır."
 )

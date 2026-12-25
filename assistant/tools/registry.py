@@ -17,12 +17,10 @@ class Tool:
     func: Callable
     risk: RiskLevel
     params: type[BaseModel]
-    # İsteğe bağlı: Onay sorulmadan önce "tam olarak ne yapılacak" metnini üreten fonksiyon.
-    # Aracın kendisiyle aynı argümanları alır, bir metin döndürür.
+    summary: str
     preview: Callable | None = None
 
-
-def register_tool(name, description, func, risk_level, params, preview=None):
+def register_tool(name, description, func, risk_level, params, summary: str, preview=None):
     if name in TOOLS:
         raise ValueError(f"{name} aracı zaten mevcut.")
     if not isinstance(risk_level, RiskLevel):
@@ -31,7 +29,9 @@ def register_tool(name, description, func, risk_level, params, preview=None):
         raise ValueError("params bir pydantic BaseModel sınıfı olmalı!")
     if preview is not None and not callable(preview):
         raise ValueError("preview bir fonksiyon olmalı!")
-    new_tool = Tool(name, description, func, risk_level, params, preview)
+    if not isinstance(summary, str) or summary.strip() == "":
+        raise ValueError("Araç özeti boş olamaz!")
+    new_tool = Tool(name, description, func, risk_level, params, summary, preview)
     TOOLS[name] = new_tool
 
 

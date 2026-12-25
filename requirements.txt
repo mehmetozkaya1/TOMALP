@@ -2,3 +2,5 @@ pydantic
 psutil
 send2trash
 pytest
+requests
+pyyaml

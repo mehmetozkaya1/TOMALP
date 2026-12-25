@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from assistant import logger
 from assistant.tools import files, system
@@ -38,6 +39,8 @@ def guard(monkeypatch, tmp_path):
     monkeypatch.setattr(system, "ctypes", SimpleNamespace(windll=SimpleNamespace(user32=fake_user32)))
     # Geri Dönüşüm Kutusu'na bir şey gitmesin.
     monkeypatch.setattr(files, "send2trash", _blocked("send2trash"))
+    # Testler gerçek modele (Ollama) istek göndermesin; hem yavaş hem ekran kartını meşgul eder.
+    monkeypatch.setattr(requests, "post", _blocked("requests.post"))
 
 
 # ---------- Yardımcı sınıflar ----------
