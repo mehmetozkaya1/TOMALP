@@ -1,5 +1,9 @@
 import json
+import sys
 
+from assistant.llm import OllamaClient, load_config
+from assistant.errors import LLMError
+from assistant.brain import route, think
 from assistant.tools import registry
 from assistant.executor import execute
 
@@ -14,6 +18,16 @@ def cli_approver(tool_name, args, reason):
     if user_input == "e" or user_input == "evet":
         return True
     return False
+
+
+def print_result(result):
+    print(f"Durum: {result['status']}")
+    print(f"Geçen Süre: {result['duration_ms']} ms")
+    if result["error"]:
+        print(f"Hata: {result['error']}")
+    else:
+        print("Sonuç:")
+        print(json.dumps(result["result"], ensure_ascii=False, indent=2))
 
 
 def run_cli():
@@ -40,15 +54,49 @@ def run_cli():
                 continue
 
         result = execute(tool_name=user_input, args=arguments_json, approver=cli_approver)
+        print_result(result)
 
-        print(f"Durum: {result['status']}")
-        print(f"Geçen Süre: {result['duration_ms']} ms")
-        if result["error"]:
-            print(f"Hata: {result['error']}")
-        else:
-            print("Sonuç:")
-            print(json.dumps(result["result"], ensure_ascii=False, indent=2))
+
+def run_chat():
+    client = OllamaClient(load_config()["llm"])
+    print("Model yükleniyor (ilk seferde 30-40 sn sürebilir)...")
+    try:
+        route(client, "Not defterini aç")
+    except LLMError as e:
+        print(f"Model başlatılamadı: {e}")
+        return
+    print("Hazır. Çıkmak için 'q' yaz.")
+
+    while True:
+        print()
+        try:
+            user_text = input("Sen: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if user_text.lower() == "q":
+            break
+        if user_text == "":
+            continue
+
+        try:
+            decision = think(client, user_text)
+        except LLMError as e:
+            print(f"Model hatası: {e}")
+            continue
+
+        if decision.kind == "clarify" or decision.kind == "refuse":
+            print(f"Asistan: {decision.message}")
+            continue
+
+        print(f"Araç: {decision.tool}")
+        print(f"Argümanlar: {decision.args}")
+        result = execute(decision.tool, decision.args, approver=cli_approver)
+        print_result(result)
 
 
 if __name__ == "__main__":
-    run_cli()
+    if "--manual" in sys.argv:
+        run_cli() # eski mod: araç adı + JSON
+    else:
+        run_chat() # yeni mod: Türkçe cümle

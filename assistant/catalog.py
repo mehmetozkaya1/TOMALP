@@ -19,11 +19,28 @@ def router_schema():
     }
 
 
+def _fields_text(schema):
+    lines = []
+    for name, field in schema.get("properties", {}).items():
+        line = f"- {name}: {field.get('description', '')}"
+        if "enum" in field:
+            line += f" İzinli değerler: {', '.join(field['enum'])}."
+        if name not in schema.get("required", []):
+            line += f" (İsteğe bağlı, varsayılan: {field.get('default')!r})"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def tool_detail(tool_name: str):
     tool = registry.TOOLS.get(tool_name)
     if tool is None:
         raise KeyError(f"{tool_name} isimli bir araç bulunmamaktadır, mevcut araçlar: {', '.join(registry.TOOLS.keys())}")
+    schema = tool.params.model_json_schema()
+    text = f"{tool_name}: {tool.description}"
+    fields = _fields_text(schema)
+    if fields:
+        text += f"\n\nAlanlar:\n{fields}"
     return {
-        "text": f"{tool_name}: {tool.description}",
-        "schema": tool.params.model_json_schema()
+        "text": text,
+        "schema": schema
     }

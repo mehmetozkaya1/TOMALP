@@ -11,7 +11,7 @@ Chrome'u kapat,close_app,"{""name"": ""chrome""}",onaylı,normal,
 Hesap makinesini kapatır mısın,close_app,"{""name"": ""calculator""}",onaylı,normal,
 İndirilenlerdeki PDF'leri listele,list_files,"{""folder"": ""Downloads"", ""pattern"": ""*.pdf""}",serbest,normal,
 Masaüstünde neler var,list_files,"{""folder"": ""Desktop""}",serbest,normal,
-Belgelerimdeki Word dosyalarını göster,list_files,"{""folder"": ""Documents"", ""pattern"": ""*.docx""}",serbest,normal,
+Belgelerimdeki Word dosyalarını göster,list_files,"{""folder"": ""Documents""}",serbest,normal,kalıp *.docx veya *.doc* olabilir; kalıp kontrol edilmez
 Resimler klasöründeki png dosyaları neler,list_files,"{""folder"": ""Pictures"", ""pattern"": ""*.png""}",serbest,normal,
 Belgelerdeki Faturalar klasöründe ne var,list_files,"{""folder"": ""Documents"", ""subfolder"": ""Faturalar""}",serbest,normal,
 Müzik klasörümde kaç tane mp3 var,list_files,"{""folder"": ""Music"", ""pattern"": ""*.mp3""}",serbest,normal,

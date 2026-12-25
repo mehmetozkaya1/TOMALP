@@ -1,0 +1,172 @@
+"""brain.py testleri. Gerçek model yerine sahte istemci kullanılır."""
+import pytest
+
+from assistant.brain import ARGS_PROMPT, MAX_RETRIES, ROUTER_PROMPT, Decision, fill_args, route, think
+from assistant.catalog import router_schema, router_text, tool_detail
+from assistant.errors import LLMError
+
+
+class FakeClient:
+    """Sahte LLM istemcisi: kendisine ne gönderildiğini kaydeder.
+    Tek cevap verilirse hep onu, liste verilirse cevapları sırayla döndürür."""
+
+    def __init__(self, answer):
+        self.answers = answer if isinstance(answer, list) else None
+        self.answer = answer
+        self.calls = []
+
+    def chat(self, messages, schema=None):
+        self.calls.append(([dict(m) for m in messages], schema))   # o anki halinin kopyası
+        if self.answers is not None:
+            return self.answers[len(self.calls) - 1]
+        return self.answer
+
+
+def test_route_returns_model_decision():
+    client = FakeClient({"action": "open_app", "message": ""})
+    assert route(client, "Not defterini aç") == {"action": "open_app", "message": ""}
+
+
+def test_route_sends_prompt_and_schema():
+    client = FakeClient({"action": "clarify", "message": "Hangi dosya?"})
+    route(client, "  Onu sil  ")
+    messages, schema = client.calls[0]
+    assert messages[0]["role"] == "system"
+    assert messages[0]["content"] == ROUTER_PROMPT.format(tools=router_text())
+    assert "- lock_pc:" in messages[0]["content"]          # araç listesi yerleştirilmiş
+    assert "{tools}" not in messages[0]["content"]
+    assert messages[1] == {"role": "user", "content": "Onu sil"}
+    assert schema == router_schema()
+
+
+def test_prompt_has_no_leading_indentation():
+    assert not any(line.startswith(" ") for line in ROUTER_PROMPT.splitlines())
+
+
+@pytest.mark.parametrize("text", [None, "", "   "])
+def test_route_rejects_empty_input(text):
+    client = FakeClient({"action": "open_app", "message": ""})
+    with pytest.raises(ValueError):
+        route(client, text)
+    assert client.calls == []          # modele boşuna istek gitmemeli
+
+
+@pytest.mark.parametrize("answer", [
+    {"action": "spotify_ac", "message": ""},   # listede olmayan karar
+    {"message": ""},                           # action yok
+    {"action": "open_app"},                    # message yok
+    {"action": "open_app", "message": 5},      # message metin değil
+])
+def test_route_rejects_invalid_model_answer(answer):
+    with pytest.raises(LLMError):
+        route(FakeClient(answer), "Not defterini aç")
+
+
+# ---------- fill_args ----------
+
+def test_args_prompt_has_no_leading_indentation():
+    assert not any(line.startswith(" ") for line in ARGS_PROMPT.splitlines())
+
+
+def test_fill_args_valid_first_time():
+    client = FakeClient({"folder": "Downloads", "pattern": "*.pdf"})
+    args = fill_args(client, "İndirilenlerdeki PDF'leri sil", "delete_files")
+    assert args == {"folder": "Downloads", "subfolder": "", "pattern": "*.pdf"}   # varsayılanlar eklenmiş
+    assert len(client.calls) == 1
+
+
+def test_fill_args_sends_tool_description_and_schema():
+    client = FakeClient({"folder": "Downloads", "pattern": "*.pdf"})
+    fill_args(client, "  İndirilenlerdeki PDF'leri sil ", "delete_files")
+    messages, schema = client.calls[0]
+    detail = tool_detail("delete_files")
+    assert messages[0] == {"role": "system", "content": ARGS_PROMPT.format(tool=detail["text"])}
+    assert "Geri Dönüşüm Kutusu" in messages[0]["content"]   # sadece ad değil, uzun açıklama gitmeli
+    assert messages[1] == {"role": "user", "content": "İndirilenlerdeki PDF'leri sil"}
+    assert schema == detail["schema"]
+
+
+@pytest.mark.parametrize("tool_name", ["lock_pc", "cancel_shutdown"])
+def test_fill_args_without_params_does_not_ask(tool_name):
+    client = FakeClient({"x": 1})
+    assert fill_args(client, "Bilgisayarı kilitle", tool_name) == {}
+    assert client.calls == []
+
+
+def test_fill_args_retries_after_invalid_answer():
+    client = FakeClient([
+        {"action": "shutdown", "delay_seconds": 0},      # geçersiz: en az 30 olmalı
+        {"action": "shutdown", "delay_seconds": 600},    # düzeltilmiş
+    ])
+    args = fill_args(client, "Bilgisayarı 10 dakika sonra kapat", "shutdown")
+    assert args == {"action": "shutdown", "delay_seconds": 600}
+    assert len(client.calls) == 2
+    second_messages = client.calls[1][0]
+    assert second_messages[2] == {"role": "assistant", "content": '{"action": "shutdown", "delay_seconds": 0}'}
+    assert second_messages[3]["role"] == "user"
+    assert "delay_seconds" in second_messages[3]["content"]     # hata mesajı modele gösterilmeli
+
+
+def test_fill_args_gives_up_after_max_retries():
+    bad = {"action": "shutdown", "delay_seconds": 0}
+    client = FakeClient([bad] * (1 + MAX_RETRIES))
+    with pytest.raises(LLMError, match="geçerli argüman üretemedi"):
+        fill_args(client, "Bilgisayarı hemen kapat", "shutdown")
+    assert len(client.calls) == 1 + MAX_RETRIES
+
+
+@pytest.mark.parametrize("answer", [
+    {"folder": "Windows", "pattern": "*"},                # izinli klasör değil
+    {"folder": "Downloads", "pattern": "*", "fazla": 1},  # fazladan alan
+    {"folder": "Downloads"},                              # zorunlu alan eksik
+    ["Downloads", "*.pdf"],                               # sözlük değil
+])
+def test_fill_args_invalid_answers_are_not_accepted(answer):
+    with pytest.raises(LLMError):
+        # Her denemede aynı hatalı cevap (liste olarak vermek: sırayla verilecek cevaplar).
+        fill_args(FakeClient([answer] * (1 + MAX_RETRIES)), "Bir şeyleri sil", "delete_files")
+
+
+def test_fill_args_unknown_tool():
+    with pytest.raises(KeyError):
+        fill_args(FakeClient({}), "x", "boyle_bir_arac_yok")
+
+
+# ---------- think ----------
+
+class RouteThenArgs:
+    """Birinci çağrıda route cevabını, ikinci çağrıda argüman cevabını veren sahte istemci."""
+
+    def __init__(self, route_answer, args_answer=None):
+        self.answers = [route_answer, args_answer]
+        self.calls = 0
+
+    def chat(self, messages, schema=None):
+        self.calls += 1
+        return self.answers[self.calls - 1]
+
+
+def test_think_tool_call(read_logs):
+    client = RouteThenArgs({"action": "delete_files", "message": ""}, {"folder": "Downloads", "pattern": "*.pdf"})
+    d = think(client, "İndirilenlerdeki PDF'leri sil")
+    assert d == Decision(kind="tool_call", tool="delete_files",
+                         args={"folder": "Downloads", "subfolder": "", "pattern": "*.pdf"})
+    assert client.calls == 2
+    log = [e for e in read_logs() if e["event"] == "decision"][-1]["data"]
+    assert log["kind"] == "tool_call" and log["tool"] == "delete_files"
+
+
+@pytest.mark.parametrize("kind", ["clarify", "refuse"])
+def test_think_clarify_or_refuse_skips_second_step(read_logs, kind):
+    client = RouteThenArgs({"action": kind, "message": "Hangi dosya?"})
+    d = think(client, "Onu sil")
+    assert d == Decision(kind=kind, message="Hangi dosya?")
+    assert client.calls == 1                       # argüman adımına geçilmemeli
+    log = [e for e in read_logs() if e["event"] == "decision"][-1]["data"]
+    assert log["kind"] == kind and log["message"] == "Hangi dosya?"
+
+
+def test_think_tool_without_params_asks_once():
+    client = RouteThenArgs({"action": "lock_pc", "message": ""})
+    assert think(client, "Bilgisayarı kilitle") == Decision(kind="tool_call", tool="lock_pc", args={})
+    assert client.calls == 1

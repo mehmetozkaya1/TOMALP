@@ -38,15 +38,34 @@ def test_router_schema_follows_registry(monkeypatch):
 def test_tool_detail():
     detail = tool_detail("delete_files")
     tool = registry.get_tool("delete_files")
-    assert detail["text"] == f"delete_files: {tool.description}"
+    assert detail["text"].startswith(f"delete_files: {tool.description}\n\nAlanlar:\n")
     assert detail["schema"] == tool.params.model_json_schema()
     assert set(detail["schema"]["properties"]) == {"folder", "subfolder", "pattern"}
     assert "pattern" in detail["schema"]["required"]
 
 
+def test_tool_detail_text_lists_fields():
+    # Model şemadaki açıklamaları okumaz; eşleştirmeler ve izinli değerler METİNDE olmalı.
+    text = tool_detail("delete_files")["text"]
+    assert "- folder: " in text and "Resimler=Pictures" in text
+    assert "İzinli değerler: Desktop, Documents, Downloads, Pictures, Music, Videos." in text
+    assert "- subfolder: " in text and "(İsteğe bağlı, varsayılan: '')" in text
+    assert "- pattern: " in text
+    pattern_line = [line for line in text.splitlines() if line.startswith("- pattern: ")][0]
+    assert "İsteğe bağlı" not in pattern_line            # zorunlu alan
+
+
+def test_tool_detail_open_app_mapping():
+    text = tool_detail("open_app")["text"]
+    assert "Hesap Makinesi=calculator" in text
+    assert "İzinli değerler: notepad, calculator," in text
+
+
 @pytest.mark.parametrize("name", ["lock_pc", "cancel_shutdown"])
 def test_tool_detail_without_params(name):
-    assert tool_detail(name)["schema"].get("properties", {}) == {}
+    detail = tool_detail(name)
+    assert detail["schema"].get("properties", {}) == {}
+    assert "Alanlar:" not in detail["text"]
 
 
 def test_tool_detail_unknown():
