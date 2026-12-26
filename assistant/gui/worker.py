@@ -12,10 +12,19 @@ class AssistantWorker(QObject):
     warm_failed = Signal(str)       
     replied = Signal(object, float)        
     approval_requested = Signal(str, object, str)  
+    # Ses (🎤 düğmesi)
+    listen_state = Signal(str)      # "loading", "calibrating", "waiting", "speaking", "done"
+    heard = Signal(str)             # duyulan metin ("" = hiçbir şey duyulmadı / iptal)
+    voice_failed = Signal(str)      # mikrofon / Whisper / ses hatası
 
-    def __init__(self, assistant_factory):
+    def __init__(self, assistant_factory, voice_factory=None):
+        """voice_factory() -> (recorder, transcriber, speaker). İlk 🎤 tıklamasında bir kez çağrılır
+        (Whisper yüklemesi birkaç saniye sürdüğü için açılışta değil)."""
         super().__init__()
         self._factory = assistant_factory
+        self._voice_factory = voice_factory
+        self.voice = None
+        self._listen_cancelled = False
         self.assistant = None
         self._approval_event = threading.Event()
         self._approval_answer = False
@@ -37,6 +46,52 @@ class AssistantWorker(QObject):
     def close(self):
         self._closing = True
         self._approval_event.set()
+        self.cancel_listen()
+        self.stop_speaking()
+
+    # ---- ses: bu iki metot ANA thread'den çağrılır (worker meşgulken de çalışmalı) ----
+    def prepare_listen(self):
+        self._listen_cancelled = False
+
+    def cancel_listen(self):
+        # Model hâlâ yükleniyorsa kayıt henüz başlamadı; bayrak, başlamadan iptal edilmesini sağlar.
+        self._listen_cancelled = True
+        if self.voice is not None:
+            self.voice[0].cancel()
+
+    def stop_speaking(self):
+        if self.voice is not None:
+            self.voice[2].stop()
+
+    @Slot()
+    def listen(self):
+        try:
+            if self.voice is None:
+                if self._voice_factory is None:
+                    raise RuntimeError("Ses desteği yapılandırılmamış.")
+                self.listen_state.emit("loading")
+                self.voice = self._voice_factory()
+            recorder, transcriber, _ = self.voice
+            if self._listen_cancelled:
+                self.heard.emit("")
+                return
+            audio = recorder.record(on_state=self.listen_state.emit)
+            if self._listen_cancelled:
+                audio = None
+            text = transcriber.transcribe(audio) if audio is not None else ""
+        except Exception as e:     # VoiceError ya da beklenmeyen hata: pencere kilitli kalmasın
+            self.voice_failed.emit(str(e))
+            return
+        self.heard.emit(text)
+
+    @Slot(str)
+    def speak(self, text):
+        if self.voice is None or self._closing:
+            return
+        try:
+            self.voice[2].speak(text)
+        except Exception as e:
+            self.voice_failed.emit(f"Sesli okunamadı: {e}")
 
     @Slot()
     def warm_up(self):

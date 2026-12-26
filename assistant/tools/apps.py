@@ -167,7 +167,7 @@ register_tool(
     preview=preview_close_app,
     summary=(
         "Çalışan izinli bir uygulamayı kapatır: Not Defteri, Hesap Makinesi, Paint, Chrome, "
-        "Edge, Word; Dosya Gezgini ve diğer uygulamalar kapatılamaz."
+        "Edge, Word; Dosya Gezgini (Explorer) ve listede olmayan uygulamalar kapatılamaz, bunlar için refuse."
     )
 )
 

@@ -4,6 +4,9 @@ import psutil
 import os
 import ctypes
 import subprocess
+import platform
+import time
+import socket
 
 from assistant.tools.registry import register_tool, RiskLevel
 
@@ -23,10 +26,12 @@ SETTINGS_PAGES = {
 
 class SystemInfoParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["ram", "disk", "battery", "top_processes"] = Field(description=(
+    kind: Literal["ram", "disk", "battery", "top_processes", "overview", "os"] = Field(description=(
         "İstenen bilgi türü: 'ram' (bellek kullanımı), 'disk' (C: sürücüsünün doluluğu), "
-        "'battery' (pil yüzdesi, şarjda olup olmadığı, kalan süre) veya 'top_processes' "
-        "(en çok bellek kullanan 5 program)."
+        "'battery' (pil yüzdesi, şarjda olup olmadığı, kalan süre), 'top_processes' "
+        "(en çok bellek kullanan 5 program) veya 'overview' (RAM + disk + pil birlikte; "
+        "birden fazla bilgi ya da genel durum sorulduğunda, örneğin 'RAM ve pil durumu') veya "
+        "'os' (Windows sürümü, bilgisayar adı, işlemci, açık kalma süresi)."
     ))
 
 class OpenSettingsParams(BaseModel):
@@ -101,6 +106,31 @@ def _battery_info():
     }
 
 
+EDITION_NAMES = {   # platform.win32_edition() teknik adları -> bilinen adlar
+    "Core": "Home", "CoreSingleLanguage": "Home Single Language", "CoreN": "Home N",
+    "Professional": "Pro", "ProfessionalN": "Pro N", "Enterprise": "Enterprise", "Education": "Education",
+}
+
+
+def _os_info():
+    version = platform.version()                       # örn. 10.0.26100
+    build = int(version.split(".")[-1]) if version.split(".")[-1].isdigit() else 0
+    release = platform.release()
+    if release == "10" and build >= 22000:             # Windows 11 de kendini '10' diye bildirir
+        release = "11"
+    edition = platform.win32_edition() or ""
+    uptime_min = round((time.time() - psutil.boot_time()) / 60)
+    return {
+        "kind": "os",
+        "windows": f"Windows {release} {EDITION_NAMES.get(edition, edition)}".strip(),
+        "version": version,
+        "computer_name": socket.gethostname(),
+        "processor": platform.processor(),
+        "cpu_cores": psutil.cpu_count(logical=True),
+        "uptime_hours": round(uptime_min / 60, 1),
+    }
+
+
 def _top_processes():
     processes = []
     for p in psutil.process_iter(["name", "pid", "memory_info"]):
@@ -132,6 +162,11 @@ def system_info(kind):
             result = _battery_info()
         case "top_processes":
             result = _top_processes()
+        case "overview":
+            # Tek soruda birden fazla bilgi ("RAM ve pil") istenince model aracı iki kez çağırmıyordu.
+            result = {"kind": "overview", "ram": _ram_info(), "disk": _disk_info(), "battery": _battery_info()}
+        case "os":
+            result = _os_info()
     return result
 
 
@@ -206,17 +241,20 @@ register_tool(
         "veya cihaz şarjdadır. "
         "kind='top_processes': en çok bellek kullanan 5 programın adı, numarası (pid) ve "
         "kullandığı bellek (MB). "
+        "kind='overview': RAM, disk ve pil bilgisinin üçü birlikte. "
+        "kind='os': Windows sürümü (örn. Windows 11 Home), sürüm numarası, bilgisayar adı, işlemci, "
+        "çekirdek sayısı ve bilgisayarın kaç saattir açık olduğu. "
         "'Bilgisayar neden yavaş?', 'ne kadar şarjım kaldı?', 'diskte yer var mı?' gibi sorularda "
-        "kullan; bu bilgiler için run_powershell kullanma. Bir soru birden fazla bilgi "
-        "gerektiriyorsa (örneğin yavaşlık için hem 'ram' hem 'top_processes') aracı her tür için "
-        "ayrı çağır."
+        "ve 'Windows sürümüm ne?', 'bilgisayarın adı ne?' gibi sorularda "
+        "kullan; bu bilgiler için run_powershell kullanma. Bir soru RAM, disk ve pilden birden "
+        "fazlasını istiyorsa ('RAM ve pil durumu', 'bilgisayarın genel durumu') kind='overview' kullan."
     ),
     func=system_info,
     risk_level=RiskLevel.SAFE,
     params=SystemInfoParams,
     summary=(
-        "RAM, disk doluluğu, pil durumu veya en çok bellek kullanan programları okur; "
-        "bilgisayarın durumu ya da yavaşlığı sorulduğunda kullan."
+        "RAM, disk doluluğu, pil durumu, en çok bellek kullanan programlar ve Windows sürümü / bilgisayar "
+        "adı gibi bilgileri okur; bilgisayarın durumu, yavaşlığı ya da sürümü sorulduğunda kullan."
     )
 )
 

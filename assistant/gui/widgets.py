@@ -180,11 +180,14 @@ class TypingIndicator(QLabel):
     def __init__(self, parent=None):
         super().__init__("Düşünüyor", parent)
         self.setObjectName("typing")
+        self._base = "Düşünüyor"
         self._dots = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
-    def start(self):
+    def start(self, text="Düşünüyor"):
+        """text: noktaların önündeki yazı ('Düşünüyor', 'Dinliyorum' ...)."""
+        self._base = text.rstrip(".… ")
         self._dots = 0
         self._tick()
         self._timer.start(350)
@@ -196,7 +199,7 @@ class TypingIndicator(QLabel):
 
     def _tick(self):
         self._dots = (self._dots + 1) % 4
-        self.setText("Düşünüyor" + "." * self._dots)
+        self.setText(self._base + "." * self._dots)
 
 
 class ApprovalCard(QFrame):

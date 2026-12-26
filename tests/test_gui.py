@@ -212,3 +212,148 @@ def test_breakable_adds_invisible_break_points_only():
     out = breakable(text)
     assert out.replace("\u200b", "") == text            # görünen metin değişmez
     assert out.count("\u200b") == 4                     # \ \ _ - sonrasında bölünebilir
+
+
+# ---------- 🎤 sesli kullanım (sahte mikrofon / Whisper / hoparlör) ----------
+
+import numpy as np
+
+
+class FakeRecorder:
+    def __init__(self, result="ses", block=False):
+        self.result, self.block = result, block
+        self.cancelled = threading.Event()
+
+    def record(self, on_state=None, on_level=None):
+        if on_state:
+            on_state("waiting")
+        if self.block:                         # kullanıcı konuşmuyor: iptal edilene kadar bekle
+            self.cancelled.wait(5)
+            return None
+        return None if self.result is None else np.ones(10, dtype="float32")
+
+    def cancel(self):
+        self.cancelled.set()
+
+
+class FakeTranscriber:
+    def __init__(self, text):
+        self.text = text
+
+    def transcribe(self, audio):
+        return self.text
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.spoken, self.stops = [], 0
+
+    def speak(self, text):
+        self.spoken.append(text)
+
+    def stop(self):
+        self.stops += 1
+
+
+def voice_window(app, text="Not defterini aç", recorder=None, factory_error=None):
+    parts = (recorder or FakeRecorder(), FakeTranscriber(text), FakeSpeaker())
+
+    def factory():
+        if factory_error:
+            raise factory_error
+        return parts
+    w = MainWindow(FakeAssistant, voice_factory=factory)
+    pump(app, lambda: w.ready_ok)
+    return w, parts
+
+
+def test_mic_hidden_without_voice_support(window):
+    assert not window.mic_button.isVisibleTo(window)
+
+
+def test_mic_sends_heard_text_and_speaks_reply(app):
+    w, (_, _, speaker) = voice_window(app)
+    try:
+        assert w.mic_button.isVisibleTo(w)
+        w.mic_button.click()
+        pump(app, lambda: speaker.spoken)
+        assert w.worker.assistant.handled == ["Not defterini aç"]
+        assert "Not defterini aç" in texts(w)                # duyulan cümle kullanıcı baloncuğunda
+        assert speaker.spoken == ["Yaptım: Not defterini aç"]
+        assert not w.listening and w.input.isEnabled()
+    finally:
+        w.close()
+
+
+def test_typed_message_is_not_spoken(app):
+    w, (_, _, speaker) = voice_window(app)
+    try:
+        w.send("Hesap makinesini aç")
+        pump(app, lambda: not w.busy)
+        for _ in range(20):
+            app.processEvents()
+        assert speaker.spoken == []                          # yazılı isteğe sesli cevap yok
+    finally:
+        w.close()
+
+
+def test_mic_nothing_heard(app):
+    w, _ = voice_window(app, recorder=FakeRecorder(result=None))
+    try:
+        w.mic_button.click()
+        pump(app, lambda: not w.listening)
+        assert w.worker.assistant.handled == []
+        assert any("Bir şey duyamadım" in t for t in texts(w))
+    finally:
+        w.close()
+
+
+def test_mic_click_again_cancels(app):
+    recorder = FakeRecorder(block=True)
+    w, _ = voice_window(app, recorder=recorder)
+    try:
+        w.mic_button.click()
+        pump(app, lambda: "konuşabilirsin" in w.typing.text())   # kayıt gerçekten başladı
+        assert w.listening and w.mic_button.isEnabled() and not w.input.isEnabled()
+        w.mic_button.click()                                 # iptal
+        pump(app, lambda: not w.listening)
+        assert recorder.cancelled.is_set()
+        assert w.worker.assistant.handled == [] and w.input.isEnabled()
+        assert any("Dinleme iptal edildi" in t for t in texts(w))
+    finally:
+        w.close()
+
+
+def test_mic_cancel_while_voice_model_loading(app):
+    """Whisper yüklenirken iptal: kayıt hiç başlamamalı."""
+    gate = threading.Event()
+    recorder = FakeRecorder()
+    recorder.record = lambda **_: (_ for _ in ()).throw(AssertionError("kayıt başlamamalıydı"))
+
+    def slow_factory():
+        gate.wait(5)
+        return recorder, FakeTranscriber("x"), FakeSpeaker()
+    w = MainWindow(FakeAssistant, voice_factory=slow_factory)
+    try:
+        pump(app, lambda: w.ready_ok)
+        w.mic_button.click()
+        pump(app, lambda: "yükleniyor" in w.typing.text())
+        w.mic_button.click()                                 # iptal (model hâlâ yükleniyor)
+        gate.set()
+        pump(app, lambda: not w.listening)
+        assert any("Dinleme iptal edildi" in t for t in texts(w))
+        assert not any("Ses hatası" in t for t in texts(w))
+    finally:
+        gate.set()
+        w.close()
+
+
+def test_mic_voice_error_shown(app):
+    w, _ = voice_window(app, factory_error=RuntimeError("Whisper modeli yüklenemedi: yok"))
+    try:
+        w.mic_button.click()
+        pump(app, lambda: not w.listening)
+        assert any("Ses hatası: Whisper modeli yüklenemedi" in t for t in texts(w))
+        assert w.input.isEnabled()
+    finally:
+        w.close()

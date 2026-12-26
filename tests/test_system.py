@@ -161,3 +161,18 @@ def test_cancel_shutdown_nothing_scheduled(fake_run):
 def test_cancel_shutdown_other_failure(fake_run):
     fake_run.returncode = 5
     assert execute("cancel_shutdown", {})["status"] == "error"
+
+
+def test_system_info_overview_combines_ram_disk_battery():
+    # "RAM ve pil durumu" gibi birden fazla bilgi tek çağrıda gelsin.
+    data = execute("system_info", {"kind": "overview"})["result"]
+    assert data["kind"] == "overview"
+    assert data["ram"]["kind"] == "ram" and data["disk"]["kind"] == "disk" and data["battery"]["kind"] == "battery"
+
+
+def test_system_info_os_reports_windows_version():
+    data = execute("system_info", {"kind": "os"})["result"]
+    assert data["kind"] == "os"
+    assert data["windows"].startswith("Windows ")
+    assert "Core" not in data["windows"]          # teknik ad değil, bilinen ad (Home ...)
+    assert data["cpu_cores"] >= 1 and data["uptime_hours"] >= 0

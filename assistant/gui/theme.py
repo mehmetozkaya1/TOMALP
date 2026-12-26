@@ -56,6 +56,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 }}
 #sendButton:hover {{ background: #5fe4ff; }}
 #sendButton:disabled {{ background: {SURFACE_2}; color: {FAINT}; }}
+#micButton {{
+    background: transparent; color: {DIM}; border: 1px solid {BORDER}; border-radius: 10px;
+    font-size: 16px; min-width: 38px; min-height: 38px;
+}}
+#micButton:hover {{ color: {TEXT}; border-color: {ACCENT}; }}
+#micButton:disabled {{ color: {FAINT}; border-color: {SURFACE_2}; }}
+#micButton[recording="true"] {{ background: #f85149; color: white; border-color: #f85149; }}
 #hint {{ color: {FAINT}; font-size: 11px; }}
 
 #userBubble {{ background: {USER_BUBBLE}; border-radius: 14px; }}

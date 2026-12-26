@@ -15,17 +15,30 @@ SUGGESTIONS = [
 ]
 CONTENT_MAX_WIDTH = 780
 GUI_COMMANDS = {"/yeni": "Yeni sohbet başlatır", "/yardim": "Komutları listeler", "/cik": "Pencereyi kapatır"}
+# 🎤 dinlerken göstergede yazan metin (recorder'ın durumlarına göre)
+LISTEN_TEXTS = {
+    "loading": "Ses modeli yükleniyor",
+    "calibrating": "Dinliyorum",
+    "waiting": "Dinliyorum, konuşabilirsin",
+    "speaking": "Seni duyuyorum",
+    "done": "Yazıya çevriliyor",
+}
 
 
 class MainWindow(QMainWindow):
     request_warm_up = Signal()
     request_handle = Signal(str)
+    request_listen = Signal()
+    request_speak = Signal(str)
 
-    def __init__(self, assistant_factory, model_name=""):
+    def __init__(self, assistant_factory, model_name="", voice_factory=None):
         super().__init__()
         self.model_name = model_name
         self.busy = True 
         self.ready_ok = False
+        self.listening = False
+        self.voice_request = False      # son istek 🎤 ile mi geldi? (geldiyse cevap sesli okunur)
+        self.voice_enabled = voice_factory is not None
         self.setWindowTitle("TOMALP")
         self.setWindowIcon(app_icon())
         self.resize(820, 860)
@@ -42,10 +55,15 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_composer())
 
         self.thread = QThread(self)
-        self.worker = AssistantWorker(assistant_factory)
+        self.worker = AssistantWorker(assistant_factory, voice_factory)
         self.worker.moveToThread(self.thread)
         self.request_warm_up.connect(self.worker.warm_up)
         self.request_handle.connect(self.worker.handle)
+        self.request_listen.connect(self.worker.listen)
+        self.request_speak.connect(self.worker.speak)
+        self.worker.listen_state.connect(self._on_listen_state)
+        self.worker.heard.connect(self._on_heard)
+        self.worker.voice_failed.connect(self._on_voice_failed)
         self.worker.ready.connect(self._on_ready)
         self.worker.warm_failed.connect(self._on_warm_failed)
         self.worker.replied.connect(self._on_reply)
@@ -152,6 +170,13 @@ class MainWindow(QMainWindow):
         self.input.returnPressed.connect(lambda: self.send(self.input.text()))
         self.input.installEventFilter(self)
         inner.addWidget(self.input, 1)
+        self.mic_button = QPushButton("🎤")
+        self.mic_button.setObjectName("micButton")
+        self.mic_button.setCursor(Qt.PointingHandCursor)
+        self.mic_button.setToolTip("Sesle söyle: tıkla ve konuş, susunca gönderilir (dinlerken tekrar tıklarsan iptal)")
+        self.mic_button.clicked.connect(self.toggle_listen)
+        self.mic_button.setVisible(self.voice_enabled)
+        inner.addWidget(self.mic_button)
         self.send_button = QPushButton("↑")
         self.send_button.setObjectName("sendButton")
         self.send_button.setCursor(Qt.PointingHandCursor)
@@ -161,7 +186,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.composer, 100)
         row.addStretch(1)
         outer.addLayout(row)
-        hint = QLabel("Riskli işlemlerde (silme, taşıma, kapatma) her zaman önce onay sorulur  ·  /yeni  ·  /yardim")
+        hint = QLabel("Riskli işlemlerde (silme, taşıma, kapatma) her zaman önce onay sorulur  ·  🎤 sesle  ·  /yeni  ·  /yardim")
         hint.setObjectName("hint")
         outer.addWidget(hint, 0, Qt.AlignHCenter)
         self._set_input_enabled(False)
@@ -182,6 +207,7 @@ class MainWindow(QMainWindow):
     def _set_input_enabled(self, enabled):
         self.input.setEnabled(enabled)
         self.send_button.setEnabled(enabled)
+        self.mic_button.setEnabled(enabled or self.listening)   # dinlerken iptal için açık kalır
         self.new_chat_button.setEnabled(enabled)
         if enabled:
             self.input.setFocus()
@@ -214,6 +240,7 @@ class MainWindow(QMainWindow):
         if not text or self.busy or not self.ready_ok:
             return
         self.input.clear()
+        self.worker.stop_speaking()          # önceki cevap hâlâ okunuyorsa kes
         if text.startswith("/"):
             self._run_command(text.lower())
             return
@@ -239,6 +266,57 @@ class MainWindow(QMainWindow):
         self._add(assistant_bubble(reply, seconds))
         self.busy = False
         self._set_input_enabled(True)
+        if self.voice_request:
+            self.voice_request = False
+            self.request_speak.emit(reply.message)
+
+    # ---------------------------------------------------------------- ses (🎤)
+    def _set_recording(self, recording):
+        self.listening = recording
+        self.mic_button.setProperty("recording", recording)
+        self.mic_button.style().unpolish(self.mic_button)
+        self.mic_button.style().polish(self.mic_button)
+
+    def toggle_listen(self):
+        if self.listening:
+            self.worker.cancel_listen()      # ana thread'den: kayıt döngüsü hemen biter
+            return
+        if self.busy or not self.ready_ok or not self.voice_enabled:
+            return
+        self.worker.stop_speaking()
+        self.busy = True
+        self._set_recording(True)
+        self._set_input_enabled(False)
+        self.typing.start(LISTEN_TEXTS["calibrating"])
+        self.worker.prepare_listen()
+        self.request_listen.emit()
+
+    def _on_listen_state(self, state):
+        if state in LISTEN_TEXTS:
+            self.typing.start(LISTEN_TEXTS[state])
+
+    def _finish_listening(self):
+        self.typing.stop()
+        self._set_recording(False)
+        self.busy = False
+        self._set_input_enabled(True)
+
+    def _on_heard(self, text):
+        cancelled = self.worker._listen_cancelled
+        self._finish_listening()
+        if cancelled:
+            self._add(info_line("Dinleme iptal edildi."))
+            return
+        if not text.strip():
+            self._add(info_line("Bir şey duyamadım. 🎤'a basıp tekrar konuşabilirsin."))
+            return
+        self.voice_request = True
+        self.send(text)
+
+    def _on_voice_failed(self, error):
+        if self.listening:
+            self._finish_listening()
+        self._add(info_line(f"Ses hatası: {error}"))
 
     def _on_approval(self, tool_name, args, reason):
         self.typing.stop()
@@ -265,7 +343,7 @@ class MainWindow(QMainWindow):
         self.input.setFocus()
 
     def closeEvent(self, event):
-        self.worker.close()
+        self.worker.close()                  # bekleyen onay 'hayır', kayıt iptal, okuma durur
         self.thread.quit()
         if not self.thread.wait(3000):
             pass
