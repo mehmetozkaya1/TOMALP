@@ -215,3 +215,40 @@ def test_answer_truncates_long_results():
 def test_answer_rejects_empty_or_non_text(bad):
     with pytest.raises(LLMError):
         answer(FakeClient(bad), "RAM ne durumda", "system_info", {"percent": 73.0})
+
+
+# ---------- konuşma hafızası ----------
+
+from assistant.brain import history_text
+
+HISTORY = [{"user": "İndirilenlerdeki PDF'leri listele",
+            "assistant": 'İki PDF var. [araç: list_files, değerler: {"folder": "Downloads", "pattern": "*.pdf"}]'}]
+
+
+@pytest.mark.parametrize("empty", [None, []])
+def test_history_text_empty(empty):
+    assert history_text(empty) == ""
+
+
+def test_history_text_lists_turns_in_order():
+    two = HISTORY + [{"user": "Hesap makinesini aç", "assistant": "Açtım."}]
+    text = history_text(two)
+    assert text.startswith("Önceki konuşma")
+    assert text.index("Kullanıcı: İndirilenlerdeki") < text.index("TOMALP: İki PDF") < text.index("Kullanıcı: Hesap")
+
+
+def test_route_without_history_prompt_unchanged():
+    client = FakeClient({"action": "open_app", "message": ""})
+    route(client, "Not defterini aç")
+    assert client.calls[0][0][0]["content"] == ROUTER_PROMPT.format(tools=router_text())
+
+
+def test_route_and_fill_args_get_history():
+    # Hafızadaki JSON'daki süslü parantezler .format()'u bozmamalı.
+    client = FakeClient([{"action": "delete_files", "message": ""}, {"folder": "Downloads", "pattern": "*.pdf"}])
+    think(client, "Onları sil", HISTORY)
+    assert len(client.calls) == 2                            # route + fill_args
+    for messages, _ in client.calls:
+        system = messages[0]["content"]
+        assert "Önceki konuşma" in system and '"pattern": "*.pdf"' in system
+        assert messages[-1]["content"] == "Onları sil"     # şimdiki istek ayrı mesaj olarak kalır

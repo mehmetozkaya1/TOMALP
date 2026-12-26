@@ -232,3 +232,59 @@ def test_approval_stops_thinking_spinner(monkeypatch):
     assert cli_ui.current_status is not None
     assert cli_ui.approval_box("shutdown", {}, "x\nBilgisayar kapatılacak") is False
     assert cli_ui.current_status is None          # animasyon soruyla karışmasın diye durdu
+
+
+# ---------- konuşma hafızası (Assistant.history) ----------
+
+from assistant.core import MAX_HISTORY
+
+
+def test_history_remembers_tool_and_args(startfile):
+    a = Assistant(FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"}, "Açtım."), approver=None)
+    a.handle("Not defterini aç")
+    assert a.history == [{"user": "Not defterini aç",
+                          "assistant": 'Açtım. [araç: open_app, değerler: {"name": "notepad"}]'}]
+
+
+def test_history_remembers_questions_and_is_sent_next_time():
+    client = FakeClient({"action": "clarify", "message": "Hangi klasör?"}, {"action": "clarify", "message": "?"})
+    a = Assistant(client, approver=None)
+    a.handle("PDF'leri listele")
+    assert a.history == [{"user": "PDF'leri listele", "assistant": "Hangi klasör?"}]
+    a.handle("İndirilenler")
+    system = client.sent[1][0][0]["content"]
+    assert "Kullanıcı: PDF'leri listele" in system and "TOMALP: Hangi klasör?" in system
+
+
+def test_history_keeps_only_last_turns():
+    answers = [{"action": "refuse", "message": f"Hayır {i}"} for i in range(MAX_HISTORY + 2)]
+    a = Assistant(FakeClient(*answers), approver=None)
+    for i in range(MAX_HISTORY + 2):
+        a.handle(f"istek {i}")
+    assert len(a.history) == MAX_HISTORY
+    assert a.history[-1]["user"] == f"istek {MAX_HISTORY + 1}"     # en yenisi sonda
+    assert a.history[0]["user"] == "istek 2"                      # en eskiler atıldı
+
+
+def test_history_skips_empty_and_records_errors():
+    a = Assistant(FakeClient(error=LLMError("kapalı")), approver=None)
+    a.handle("   ")
+    assert a.history == []
+    a.handle("Not defterini aç")
+    assert a.history == [{"user": "Not defterini aç", "assistant": "Model hatası: kapalı"}]
+
+
+def test_reset_clears_history():
+    a = Assistant(FakeClient({"action": "refuse", "message": "Hayır"}), approver=None)
+    a.handle("Şiir yaz")
+    a.reset()
+    assert a.history == []
+
+
+def test_yeni_command_resets(chat, monkeypatch, capsys):
+    resets = []
+    monkeypatch.setattr(core_module.Assistant, "reset", lambda self: resets.append(True))
+    feed_input(monkeypatch, ["/yeni", "q"])
+    main_module.run_chat()
+    assert resets == [True]
+    assert "Yeni konuşma başladı" in capsys.readouterr().out

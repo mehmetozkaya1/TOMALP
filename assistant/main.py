@@ -12,6 +12,7 @@ from assistant.core import Assistant
 # "/" ile başlayan satırlar modele gitmez, asistanın kendisi işler.
 COMMANDS = {
     "/yardim": "Komutları listeler",
+    "/yeni": "Yeni konuşma başlatır (asistan önceki konuşmayı unutur)",
     "/manuel": "Elle araç çağırma modu (araç adı + JSON); 'q' ile sohbete dönülür",
     "/ses": "Sesli modu başlatır",
     "/arayuz": "Arayüzü açar",
@@ -61,13 +62,17 @@ def run_cli():
         print_result(result)
 
 
-def run_command(command):
+def run_command(command, assistant=None):
     """Bir '/' komutunu işler. Sohbete devam edilecekse True, çıkılacaksa False döndürür."""
     command = command.strip().lower()
     if command == "/cik":
         return False
     if command == "/yardim":
         ui.print_help(COMMANDS)
+    elif command == "/yeni":
+        if assistant is not None:
+            assistant.reset()
+        ui.info("Yeni konuşma başladı; önceki konuşma unutuldu.")
     elif command == "/manuel":
         run_cli()
         ui.info("Sohbet moduna dönüldü.")
@@ -104,7 +109,7 @@ def run_chat():
         if user_text == "":
             continue
         if user_text.startswith("/"):
-            if not run_command(user_text):
+            if not run_command(user_text, assistant):
                 break
             continue
 
