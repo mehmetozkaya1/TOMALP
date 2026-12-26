@@ -226,12 +226,27 @@ def test_approval_box_shows_preview(monkeypatch, capsys):
     assert "delete_files" in out
 
 
-def test_approval_stops_thinking_spinner(monkeypatch):
-    feed_input(monkeypatch, ["h"])
+def test_approval_pauses_thinking_spinner(monkeypatch):
+    seen = []
+
+    def fake_input(prompt=""):
+        seen.append(cli_ui.current_status)        # soru sorulurken animasyon durmuş olmalı
+        return "h"
+
+    monkeypatch.setattr("builtins.input", fake_input)
     cli_ui.start_thinking()
-    assert cli_ui.current_status is not None
-    assert cli_ui.approval_box("shutdown", {}, "x\nBilgisayar kapatılacak") is False
-    assert cli_ui.current_status is None          # animasyon soruyla karışmasın diye durdu
+    try:
+        assert cli_ui.approval_box("shutdown", {}, "x\nBilgisayar kapatılacak") is False
+        assert seen == [None]
+        assert cli_ui.current_status is not None  # sıradaki adımlar için yeniden başladı
+    finally:
+        cli_ui.stop_thinking()
+
+
+def test_approval_without_spinner_does_not_start_one(monkeypatch):
+    feed_input(monkeypatch, ["e"])
+    assert cli_ui.approval_box("shutdown", {}, "x\ny") is True
+    assert cli_ui.current_status is None
 
 
 # ---------- konuşma hafızası (Assistant.history) ----------
@@ -288,3 +303,80 @@ def test_yeni_command_resets(chat, monkeypatch, capsys):
     main_module.run_chat()
     assert resets == [True]
     assert "Yeni konuşma başladı" in capsys.readouterr().out
+
+
+# ---------- çok adımlı görevler (gerçek next_step + gerçek execute, yan etkiler engelli) ----------
+
+from assistant.core import MAX_STEPS
+
+FIRST_CALC = [{"action": "open_app", "message": "", "more": True}, {"name": "calculator"}]
+NEXT_NOTEPAD = [{"action": "open_app", "message": "Not defterini aç"}, {"name": "notepad"}]
+FINISH = {"action": "finish", "message": ""}
+
+
+def test_multi_step_runs_all_steps_then_finishes(startfile):
+    client = FakeClient(*FIRST_CALC, *NEXT_NOTEPAD, FINISH, "İkisini de açtım.")
+    reply = Assistant(client, approver=None).handle("Hesap makinesini ve not defterini aç")
+    assert startfile.calls == [("calc.exe",), ("notepad.exe",)]
+    assert reply.kind == "done" and reply.message == "İkisini de açtım."
+    assert [s["tool"] for s in reply.steps] == ["open_app", "open_app"]
+    assert reply.tool == "open_app" and reply.args == {"name": "notepad"}     # son adım
+    # Doğal cevaba bütün adımlar gitti.
+    final_prompt = client.sent[-1][0][-1]["content"]
+    assert "çok adımlı görev" in final_prompt and "calculator" in final_prompt and "notepad" in final_prompt
+
+
+def test_single_step_makes_no_next_step_call(startfile):
+    client = FakeClient({"action": "open_app", "message": "", "more": False}, {"name": "notepad"}, "Açtım.")
+    reply = Assistant(client, approver=None).handle("Not defterini aç")
+    assert client.calls == 3               # route + fill_args + answer; next_step yok
+    assert reply.steps == [{"tool": "open_app", "args": {"name": "notepad"},
+                            "result": {"app": "notepad", "started": True}}]
+
+
+def test_multi_step_stops_at_max_steps(startfile):
+    answers = list(FIRST_CALC)
+    for _ in range(MAX_STEPS + 3):
+        answers += NEXT_NOTEPAD
+    client = FakeClient(*answers, "Açtım.")
+    reply = Assistant(client, approver=None).handle("Sürekli aç")
+    assert len(startfile.calls) == MAX_STEPS
+    assert len(reply.steps) == MAX_STEPS and reply.kind == "done"
+
+
+def test_multi_step_rejected_step_stops_and_reports_done_steps(startfile, fake_run, no):
+    client = FakeClient(*FIRST_CALC,
+                        {"action": "shutdown", "message": "Bilgisayarı kapat"}, {"action": "shutdown", "delay_seconds": 60})
+    reply = Assistant(client, approver=no).handle("Hesap makinesini aç sonra bilgisayarı kapat")
+    assert startfile.calls == [("calc.exe",)]
+    assert fake_run.calls == []                         # kapatma çalışmadı
+    assert no.asked                                     # riskli adım için onay soruldu
+    assert reply.kind == "error"
+    assert reply.message.startswith("İlk 1 adım yapıldı (open_app), sonraki adım: İptal edildi:")
+    assert client.calls == 4                            # reddedilince başka model çağrısı yok
+
+
+def test_multi_step_next_step_error_keeps_done_steps(startfile):
+    client = FakeClient(*FIRST_CALC, LLMError("zaman aşımı"), "Hesap makinesini açtım.")
+    reply = Assistant(client, approver=None).handle("Hesap makinesini ve not defterini aç")
+    assert reply.kind == "done" and reply.message == "Hesap makinesini açtım."
+    assert len(reply.steps) == 1
+
+
+def test_multi_step_is_remembered_with_all_steps(startfile):
+    a = Assistant(FakeClient(*FIRST_CALC, *NEXT_NOTEPAD, FINISH, "İkisini de açtım."), approver=None)
+    a.handle("Hesap makinesini ve not defterini aç")
+    remembered = a.history[-1]["assistant"]
+    assert '[araç: open_app, değerler: {"name": "calculator"}]' in remembered
+    assert '[araç: open_app, değerler: {"name": "notepad"}]' in remembered
+
+
+def test_print_reply_lists_steps(capsys):
+    reply = Reply(kind="done", message="İkisini de açtım.", tool="open_app", args={"name": "notepad"},
+                  steps=[{"tool": "open_app", "args": {"name": "calculator"}, "result": {}},
+                         {"tool": "open_app", "args": {"name": "notepad"}, "result": {}}])
+    cli_ui.print_reply(reply, 3.2)
+    out = capsys.readouterr().out
+    assert '1. open_app · {"name": "calculator"}' in out
+    assert '2. open_app · {"name": "notepad"}' in out
+    assert "2 adım · 3.2 sn" in out

@@ -1,7 +1,7 @@
 """Modele gösterilecek araç kataloğu (catalog.py) testleri."""
 import pytest
 
-from assistant.catalog import router_schema, router_text, tool_detail
+from assistant.catalog import next_schema, router_schema, router_text, tool_detail
 from assistant.tools import registry
 
 
@@ -25,8 +25,16 @@ def test_router_schema_action_choices():
     assert all(isinstance(item, str) for item in enum)   # iç içe liste ya da birleşik metin olmamalı
     assert enum == list(registry.TOOLS) + ["clarify", "refuse"]
     assert len(enum) == len(set(enum))
-    assert schema["required"] == ["action", "message"]
+    assert schema["required"] == ["action", "message", "more"]
     assert schema["properties"]["message"] == {"type": "string"}
+    assert schema["properties"]["more"] == {"type": "boolean"}
+
+
+def test_next_schema_offers_tools_and_finish_only():
+    # Sıradaki adımda soru sorma / reddetme yok: ya bir araç ya da 'finish'.
+    schema = next_schema()
+    assert schema["properties"]["action"]["enum"] == list(registry.TOOLS) + ["finish"]
+    assert schema["required"] == ["action", "message"]
 
 
 def test_router_schema_follows_registry(monkeypatch):

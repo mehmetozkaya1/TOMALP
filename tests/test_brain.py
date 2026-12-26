@@ -252,3 +252,64 @@ def test_route_and_fill_args_get_history():
         system = messages[0]["content"]
         assert "Önceki konuşma" in system and '"pattern": "*.pdf"' in system
         assert messages[-1]["content"] == "Onları sil"     # şimdiki istek ayrı mesaj olarak kalır
+
+
+# ---------- çok adımlı görev: ilk karardaki 'more' bayrağı ----------
+
+@pytest.mark.parametrize("more, expected", [(True, True), (False, False), (None, False), ("evet", False)])
+def test_think_passes_more_flag(more, expected):
+    route_answer = {"action": "lock_pc", "message": ""}
+    if more is not None:
+        route_answer["more"] = more
+    decision = think(FakeClient([route_answer]), "Bilgisayarı kilitle")   # lock_pc: argümansız, tek çağrı
+    assert decision.more is expected
+
+
+# ---------- çok adımlı görev: steps_text ve next_step ----------
+
+from assistant.brain import MAX_STEP_RESULT_CHARS, NEXT_PROMPT, next_step, steps_text
+from assistant.catalog import next_schema
+
+STEPS = [{"tool": "create_folder", "args": {"folder": "Desktop", "name": "Rapor"},
+          "result": {"path": "C:\\Users\\x\\Desktop\\Rapor", "created": True}}]
+
+
+def test_steps_text_numbers_steps():
+    two = STEPS + [{"tool": "list_files", "args": {"folder": "Desktop"}, "result": {"count": 0}}]
+    lines = steps_text(two).splitlines()
+    assert lines[0] == '1. create_folder {"folder": "Desktop", "name": "Rapor"} -> {"path": "C:\\\\Users\\\\x\\\\Desktop\\\\Rapor", "created": true}'
+    assert lines[1].startswith("2. list_files ")
+
+
+def test_steps_text_truncates_each_result():
+    big = [{"tool": "list_files", "args": {}, "result": {"files": ["ç" * 50] * 200}}]
+    text = steps_text(big)
+    assert "kesildi" in text and len(text) < MAX_STEP_RESULT_CHARS + 200
+
+
+def test_next_step_finish(read_logs):
+    client = FakeClient({"action": "finish", "message": ""})
+    d = next_step(client, "Rapor klasörü aç ve PDF'leri taşı", STEPS)
+    assert d == Decision(kind="finish")
+    messages, schema = client.calls[0]
+    assert schema == next_schema()
+    assert messages[0]["content"] == NEXT_PROMPT.format(tools=router_text(), user_text="Rapor klasörü aç ve PDF'leri taşı",
+                                                        steps=steps_text(STEPS))
+    assert read_logs()[-1]["event"] == "next_step"
+
+
+def test_next_step_tool_uses_step_description_for_args():
+    step = "Masaüstündeki PDF'leri Masaüstü\\Rapor klasörüne taşı"
+    client = FakeClient([{"action": "move_files", "message": step},
+                         {"folder": "Desktop", "pattern": "*.pdf", "dest_folder": "Desktop", "dest_subfolder": "Rapor"}])
+    d = next_step(client, "Rapor klasörü aç ve PDF'leri oraya taşı", STEPS)
+    assert d.kind == "tool_call" and d.tool == "move_files" and d.message == step
+    assert d.args["pattern"] == "*.pdf"
+    assert client.calls[1][0][-1]["content"] == step     # argüman aşaması sadece bu adımın tarifini gördü
+
+
+@pytest.mark.parametrize("bad", [{"action": "clarify", "message": "?"}, {"action": "uydurma", "message": ""},
+                                 {"action": "finish", "message": None}, {}])
+def test_next_step_rejects_invalid(bad):
+    with pytest.raises(LLMError):
+        next_step(FakeClient(bad), "x ve y", STEPS)

@@ -13,7 +13,23 @@ def router_schema():
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": tool_names + ["clarify", "refuse"]},
-            "message": {"type": "string"}
+            "message": {"type": "string"},
+            # İstekte bu adımdan sonra yapılacak başka iş var mı? Tek adımlı isteklerde
+            # fazladan model çağrısı yapılmasın diye ilk kararla birlikte sorulur.
+            "more": {"type": "boolean"}
+        },
+        "required": ["action", "message", "more"]
+    }
+
+
+def next_schema():
+    """Çok adımlı görevde sıradaki adımın şeması: bir araç ya da 'finish' (iş bitti)."""
+    tool_names = list(registry.TOOLS.keys())
+    return {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": tool_names + ["finish"]},
+            "message": {"type": "string"}   # sıradaki adımın kısa tarifi
         },
         "required": ["action", "message"]
     }

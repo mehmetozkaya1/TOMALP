@@ -93,7 +93,14 @@ def print_reply(reply, seconds=None):
     # Text kullanıyoruz: mesajdaki '[' gibi karakterler renk kodu sanılmasın.
     console.print(Text.assemble((f"{mark} ", f"bold {color}"), ("TOMALP", f"bold {ACCENT}"),
                                 (": ", "dim"), (reply.message, color if reply.kind != "done" else "")))
-    if reply.tool is not None:
+    if reply.steps and len(reply.steps) > 1:
+        # Çok adımlı görev: her adımı numarasıyla göster.
+        for number, step in enumerate(reply.steps, start=1):
+            console.print(Text(f"  {number}. {step['tool']} · {json.dumps(step['args'], ensure_ascii=False)}",
+                               style="dim"))
+        if seconds is not None:
+            console.print(Text(f"  {len(reply.steps)} adım · {seconds:.1f} sn", style="dim"))
+    elif reply.tool is not None:
         meta = f"  {reply.tool} · {json.dumps(reply.args, ensure_ascii=False)}"
         if seconds is not None:
             meta += f" · {seconds:.1f} sn"
@@ -106,6 +113,7 @@ def print_reply(reply, seconds=None):
 
 def approval_box(tool_name, args, reason):
     """Onay sorusunu sarı bir kutu içinde gösterir; cevabı (True/False) döndürür."""
+    was_thinking = current_status is not None
     stop_thinking()
     lines = reason.split("\n")
     # İlk satır genel risk açıklaması; önizleme (asıl önemli kısım) sonraki satırlarda.
@@ -121,6 +129,8 @@ def approval_box(tool_name, args, reason):
     console.print(Panel(body, title="[bold yellow]⚠ Onay gerekiyor[/]", border_style="yellow",
                         expand=False, padding=(0, 1)))
     answer = console.input("[bold yellow]Onaylıyor musun?[/] [dim](e/h)[/] ").strip().lower()
+    if was_thinking:
+        start_thinking()   # çok adımlı görevde sıradaki adım için beklerken animasyon dönsün
     return answer in ("e", "evet")
 
 
