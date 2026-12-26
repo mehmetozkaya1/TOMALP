@@ -33,3 +33,10 @@ info:
 reminders:
   # Hatırlatma zamanı gelince bildirimle birlikte sesli de okunsun mu?
   speak: true
+
+gui:
+  # Her yerden hızlı pencereyi açıp dinlemeye başlayan kısayol. Örnekler: "ctrl+alt+space", "win+shift+j".
+  # Boş bırakılırsa kısayol kullanılmaz.
+  hotkey: "ctrl+alt+space"
+  # true: pencereyi kapatınca uygulama sistem tepsisinde çalışmaya devam eder (çıkış tepsi menüsünden).
+  tray: true

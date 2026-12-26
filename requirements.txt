@@ -21,6 +21,8 @@ pillow
 winrt-Windows.Devices.Radios
 winrt-Windows.UI.Notifications
 winrt-Windows.Data.Xml.Dom
+# Arayüzdeki ekran kartı göstergesi (NVIDIA yoksa gösterge gizlenir)
+nvidia-ml-py
 # Whisper'ı ekran kartında çalıştırmak için (yoksa işlemciye düşer):
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*

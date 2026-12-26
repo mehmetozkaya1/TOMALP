@@ -107,13 +107,23 @@ python -m assistant.voice.tts "Denemek istediğin bir cümle"
 
 ### Arayüz
 
-Koyu temalı sohbet penceresi: öneri kartları, renkli cevaplar (✓ yapıldı · ? soru · ✗ ret · ! hata),
-çok adımlı işlerde adım listesi ve sohbetin içinde **sarı onay kartı** (İptal / Onayla). Model ayrı bir
-iş parçacığında çalıştığı için pencere donmaz.
+Solda TOMALP'ın **canlı çekirdeği** durur: hazırken yavaşça nefes alır, dinlerken sesinle büyüyüp dalgalanır,
+düşünürken mora döner ve etrafında bir yay döner, konuşurken nabız gibi atar, onay beklerken amber olur. Altında
+işlemci, bellek, ekran kartı ve pil için canlı göstergeler vardır (yalnızca pencere açıkken, 2 sn'de bir ölçülür).
+Sağda sohbet: renkli cevaplar (✓ yapıldı, ? soru, ✗ ret, ! hata), çok adımlı işlerde adım listesi ve riskli işlerde
+**sarı onay kartı** (İptal / Onayla). Model ayrı bir iş parçacığında çalıştığı için pencere donmaz.
 
-**🎤 düğmesi:** Tıkla ve konuş; susunca duyulan cümle sohbete yazılır ve gönderilir, cevap da sesli okunur
-(yazarak gönderilen isteklere sesli cevap verilmez). Dinlerken düğme kırmızıdır; tekrar tıklarsan dinleme iptal edilir.
-Whisper ilk tıklamada yüklenir (birkaç saniye), sonra hazır bekler. Onaylar arayüzde her zaman kartla, tıklayarak verilir.
+**Sesle kullanmak:** Çekirdeğe ya da 🎤 düğmesine tıkla ve konuş; susunca duyulan cümle gönderilir, cevap sesli okunur
+(yazılı isteklere sesli cevap verilmez). Dinlerken tekrar tıklarsan iptal olur. Whisper ilk tıklamada yüklenir.
+
+**Her yerden kısayol (Ctrl+Alt+Boşluk):** Hangi programda olursan ol, ekranın üstünde yarı saydam bir hızlı pencere
+açılır ve dinlemeye başlar. Cevap orada görünür ve birkaç saniye sonra kendiliğinden kapanır; Esc ya da kısayola
+tekrar basmak da kapatır. İstersen sesle değil, oraya yazarak da sorabilirsin. Onay gerekirse butonlar hızlı pencerede
+de çıkar. Kısayol `config.yaml` içindeki `gui.hotkey` ile değiştirilir.
+
+**Sistem tepsisi:** Pencereyi kapatınca TOMALP tepside çalışmaya devam eder (kısayol da çalışır). Tepsideki simgeye
+tıklamak pencereyi açar; sağ tık menüsünde *Hızlı pencere*, *Dinle* ve *Çıkış* vardır. Pencereyi açmadan başlatmak için:
+`python -m assistant.gui --tepside`.
 
 ## Araçlar ve güvenlik
 
@@ -177,6 +187,8 @@ hata mesajı modele gösterilip en fazla 2 kez düzeltmesi istenir.
 | `voice.piper_length_scale` / `windows_rate` | `1.0` | Konuşma hızı |
 | `info.home_city` | `""` | Hava durumu sorulurken şehir söylenmezse kullanılacak şehir; boşsa asistan sorar |
 | `reminders.speak` | `true` | Hatırlatma bildirimi sesli de okunsun mu |
+| `gui.hotkey` | `ctrl+alt+space` | Hızlı pencereyi açıp dinleyen kısayol (ctrl, alt, shift, win + tuş); boşsa kapalı |
+| `gui.tray` | `true` | Kapatınca tepsiye gizlen; `false` ise kapatınca uygulama kapanır |
 
 ## Performans (RTX 4060 Laptop, 8 GB)
 
@@ -191,7 +203,7 @@ hata mesajı modele gösterilip en fazla 2 kez düzeltmesi istenir.
 ## Testler ve ölçümler
 
 ```powershell
-pytest                                   # ~540 test; gerçek komut, mikrofon, hoparlör, model ÇAĞRILMAZ
+pytest                                   # ~570 test; gerçek komut, mikrofon, hoparlör, model ÇAĞRILMAZ
 python tests/eval/run_eval.py            # 143 cümlelik karar doğruluğu ölçümü (araçları çalıştırmaz; Ollama gerekir)
 python tests/voice/record_samples.py     # Whisper ölçümü için kendi sesini kaydet
 python tests/voice/measure_whisper.py    # Whisper modellerini kayıtlarınla karşılaştır
@@ -215,7 +227,8 @@ assistant/
   tools/           Araçlar ve kayıt defteri: files, apps, system, shell, media, window, launcher,
                    reminders, info, desktop, finder, hardware
   notify.py        Hatırlatma zamanı gelince Görev Zamanlayıcı'nın çalıştırdığı bildirim
-  gui/             PySide6 arayüzü (window, widgets, worker, theme)
+  gui/             PySide6 arayüzü: window, orb (canlı çekirdek), overlay (hızlı pencere),
+                   monitor (göstergeler), hotkey (genel kısayol), widgets, worker, theme
   voice/           Sesli mod: recorder, stt (Whisper), tts (Piper / Windows), voice_mode
 bin/tomalp.cmd     Her yerden başlatma
 tests/             pytest testleri, eval/ (karar ölçümü), voice/ (Whisper ölçümü)
@@ -234,8 +247,8 @@ Bildirimi denemek için: `python -m assistant.notify --test "Deneme"`.
   model en yakın anlamı tahmin etmeye çalışır ama her zaman tutturamaz. Yanlış duyulan riskli işler yine onaya düşer.
 - Model bazı belirsiz isteklerde soru sormak yerine tahminle iş yapabilir (örneğin "PDF'leri bir klasöre topla");
   taşıma ve silme her zaman onay istediği için yanlış tahmin onay kartında durdurulabilir.
-- Uyandırma sözcüğü yok: sesli modda dinlemek için Enter'a, arayüzde 🎤'a basılır.
-- Bildirimler şimdilik "Windows PowerShell" adıyla görünür (TOMALP'ın kendi uygulama kimliği sistem tepsisi sürümünde gelecek).
+- Uyandırma sözcüğü yok: sesli modda dinlemek için Enter'a, arayüzde çekirdeğe / 🎤'a ya da Ctrl+Alt+Boşluk'a basılır.
+- Bildirimler şimdilik "Windows PowerShell" adıyla görünür (TOMALP'ın kendi uygulama kimliği henüz yok).
 - Parlaklık yalnızca dizüstünün kendi ekranında değişir; harici monitörler desteklenmez.
 - Sıradaki büyük adımlar için: [docs/JARVIS_YOL_HARITASI.md](docs/JARVIS_YOL_HARITASI.md).
 - Konuşma hafızası son 3 konuşmayla sınırlı; program kapanınca silinir.

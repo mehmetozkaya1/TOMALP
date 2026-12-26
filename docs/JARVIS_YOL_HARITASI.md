@@ -5,12 +5,14 @@ gerektiğinde kendiliğinden haber veren bir asistana dönüştürmek.
 
 Kararlar: Kadın sesi yok. Uyandırma sözcüğü yok (dinlemek için tuş / 🎤 / kısayol).
 
-## 1. Hep açık olması — sıradaki iş
-- [ ] Sistem tepsisinde çalışma; Windows açılınca başlama (isteğe bağlı).
-- [ ] Genel kısayol (örneğin Ctrl+Space): hangi programdayken olursa olsun küçük pencere açılır ve dinlemeye başlar.
-- [ ] Yeni arayüz: sese tepki veren canlı küre/halka (dinlerken sesle titreşir, düşünürken döner, konuşurken dalgalanır),
-      kenarlıksız yarı saydam pencere, canlı CPU / RAM / ekran kartı / pil göstergeleri, akarak gelen yazılar.
-      Filmdeki arayüzün kopyası değil, TOMALP'a özgü bir tasarım. Kayıtçıdaki `on_level` altyapısı hazır.
+## 1. Hep açık olması — 27 Aralık'ta eklendi
+- [x] Sistem tepsisinde çalışma: kapatınca tepsiye gizlenir, çıkış tepsi menüsünden (`gui.tray`).
+- [ ] Windows açılınca kendiliğinden başlama (`--tepside` seçeneği hazır; başlangıca ekleme yapılmadı).
+- [x] Genel kısayol Ctrl+Alt+Boşluk (`gui.hotkey`): her yerden hızlı pencereyi açar ve dinlemeye başlar.
+- [x] Yeni arayüz: sese tepki veren canlı çekirdek (dinlerken sesle büyür, düşünürken mora döner ve etrafında yay döner,
+      konuşurken nabız gibi atar, onayda amber olur), yarı saydam hızlı pencere, canlı işlemci / bellek / ekran kartı /
+      pil göstergeleri, koyu başlık çubuğu.
+- [ ] Akarak gelen yazılar (cevabın harf harf belirmesi): yapılmadı, isteğe bağlı.
 
 ## 2. Daha fazla işlem (araçlar) — 27 Aralık gecesi eklendi
 - [x] Medya ve ses: ses seviyesi, sessiz, oynat/durdur, sonraki/önceki şarkı (`media_control`).

@@ -50,10 +50,10 @@ class GradientLogo(QWidget):
     def __init__(self, pixel_size=28, text="TOMALP", parent=None):
         super().__init__(parent)
         self.text = text
-        self.font = QFont(theme.FONT_FAMILY)
+        self.font = QFont(theme.DISPLAY_FAMILY)
         self.font.setPixelSize(pixel_size)
-        self.font.setWeight(QFont.Black)
-        self.font.setLetterSpacing(QFont.AbsoluteSpacing, pixel_size * 0.12)
+        self.font.setWeight(QFont.Bold)
+        self.font.setLetterSpacing(QFont.AbsoluteSpacing, pixel_size * 0.18)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
     def sizeHint(self):
@@ -160,7 +160,7 @@ def assistant_bubble(reply, seconds=None):
             args = json.dumps(step.get("args") or {}, ensure_ascii=False)
             prefix = f"{number}. " if len(steps) > 1 else ""
             lines.append(f"{prefix}{step['tool']} {args}")
-        column.addWidget(bubble_label("\n".join(lines), "steps", text_width, 11, "Consolas"))
+        column.addWidget(bubble_label("\n".join(lines), "steps", text_width, 11, theme.CODE_FAMILY))
     if seconds is not None:
         column.addWidget(plain_label(f"{seconds:.1f} sn", "meta"))
     outer.addLayout(column, 1)
@@ -220,7 +220,7 @@ class ApprovalCard(QFrame):
 
         lines = reason.split("\n")
         args_text = json.dumps(args, ensure_ascii=False)
-        layout.addWidget(bubble_label(f"{tool_name}  {args_text}", "steps", BUBBLE_MAX_WIDTH - 34, 11, "Consolas"))
+        layout.addWidget(bubble_label(f"{tool_name}  {args_text}", "steps", BUBBLE_MAX_WIDTH - 34, 11, theme.CODE_FAMILY))
         # İlk satır genel risk açıklaması; önizleme (asıl önemli kısım) sonraki satırlarda.
         preview = "\n".join(lines[1:]).strip()
         layout.addWidget(bubble_label(breakable(preview or lines[0]), "approvalPreview", BUBBLE_MAX_WIDTH - 34, bold=True))

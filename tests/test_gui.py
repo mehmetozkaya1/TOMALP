@@ -357,3 +357,240 @@ def test_mic_voice_error_shown(app):
         assert w.input.isEnabled()
     finally:
         w.close()
+
+
+# ---------- yeni arayüz: çekirdek, göstergeler, hızlı pencere, kısayol, tepsi ----------
+
+from assistant.gui.hotkey import HotkeyError, display_hotkey, parse_hotkey
+from assistant.gui.monitor import SystemMonitor, VitalsPanel
+from assistant.gui.orb import OrbWidget
+
+
+def test_core_follows_ready_and_thinking(app, window):
+    assert window.orb.state == "idle" and window.core_label.text() == "Hazır"
+    window.send("Not defterini aç")
+    assert window.orb.state == "thinking"
+    pump(app, lambda: not window.busy)
+    assert window.orb.state == "idle"
+
+
+def test_core_shows_error_when_model_fails(app):
+    FakeAssistant.warm_error = LLMError("yok")
+    w = MainWindow(FakeAssistant)
+    try:
+        pump(app, lambda: w.retry_button.isVisibleTo(w))
+        assert w.orb.state == "error" and w.core_label.text() == "Bir sorun var"
+    finally:
+        FakeAssistant.warm_error = None
+        w.close()
+
+
+def test_core_waits_for_approval(app, window):
+    window.send("Bilgisayarı kapat")
+    pump(app, lambda: window.findChildren(ApprovalCard))
+    assert window.orb.state == "approval"
+    window.findChildren(ApprovalCard)[0].reject_button.click()
+    pump(app, lambda: not window.busy)
+    assert window.orb.state == "idle"
+
+
+def test_orb_state_and_level(app):
+    orb = OrbWidget(120)
+    orb.set_state("listening")
+    orb.set_level(0.05)
+    assert orb.state == "listening" and 0 < orb.level <= 1
+    orb.set_level(5)                         # çok yüksek seviye 1'de kesilir
+    assert orb.level == 1.0
+    orb.set_state("thinking")                # dinleme bitince seviye sıfırlanır
+    assert orb.level == 0.0
+    orb.set_state("bilinmeyen")              # geçersiz durum yok sayılır
+    assert orb.state == "thinking"
+    orb._tick()                              # bir kare ilerletmek hata vermemeli
+    orb.resize(120, 120)
+    orb.grab()                               # çizim hata vermemeli
+    assert not orb._timer.isActive()         # görünmeyen çekirdek çizim zamanlayıcısı çalıştırmaz
+
+
+def test_orb_click_listens(app):
+    w, (_, _, speaker) = voice_window(app)
+    try:
+        w.orb.clicked.emit()
+        pump(app, lambda: speaker.spoken)
+        assert w.worker.assistant.handled == ["Not defterini aç"]
+    finally:
+        w.close()
+
+
+def test_orb_click_without_voice_does_nothing(window):
+    window.orb.clicked.emit()
+    assert not window.listening and not window.busy
+
+
+class LevelRecorder(FakeRecorder):
+    def record(self, on_state=None, on_level=None):
+        on_state("speaking")
+        for _ in range(3):
+            on_level(0.1)
+        return np.ones(10, dtype="float32")
+
+
+def test_mic_level_and_hearing_state_reach_core(app):
+    w, _ = voice_window(app, recorder=LevelRecorder())
+    states = []
+    w.orb.set_state = lambda s, _orig=w.orb.set_state: (states.append(s), _orig(s))
+    levels = []
+    w.worker.level.connect(levels.append)
+    try:
+        w.toggle_listen()
+        pump(app, lambda: not w.busy and w.worker.assistant.handled)
+        assert "hearing" in states
+        assert levels and levels[0] == 0.1        # seyreltme ilk değeri hemen geçirir
+    finally:
+        w.close()
+
+
+def test_speaking_signal_switches_core(app):
+    w, (_, _, speaker) = voice_window(app)
+    seen = []
+    w.worker.speaking.connect(seen.append)
+    try:
+        w.mic_button.click()
+        pump(app, lambda: seen == [True, False])
+        pump(app, lambda: w.orb.state == "idle")
+    finally:
+        w.close()
+
+
+class FakeReaders:
+    def __init__(self, gpu=(40.0, "1 / 8 GB bellek"), battery=None):
+        self._gpu, self._battery = gpu, battery
+        self.closed = False
+
+    def cpu(self):
+        return 12.0
+
+    def ram(self):
+        return 55.0, "8 / 16 GB"
+
+    def gpu(self):
+        return self._gpu
+
+    def battery(self):
+        return self._battery
+
+    def close(self):
+        self.closed = True
+
+
+def test_monitor_samples_and_panel_hides_missing_rows(app):
+    monitor = SystemMonitor(FakeReaders(gpu=None, battery=(80.0, "şarj oluyor")), interval_ms=50)
+    panel = VitalsPanel()
+    monitor.updated.connect(panel.apply)
+    data = monitor.sample()
+    assert data["cpu"][0] == 12.0 and data["ram"] == (55.0, "8 / 16 GB") and data["gpu"] is None
+    name, value, spark, detail, row, _ = panel.rows["ram"]
+    assert value.text() == "%55" and detail.text() == "8 / 16 GB" and not row.isHidden()
+    assert panel.rows["gpu"][4].isHidden()             # ekran kartı yoksa satır gizli
+    assert panel.rows["battery"][1].text() == "%80"
+    monitor.start()
+    assert monitor.running
+    monitor.close()
+    assert not monitor.running and monitor.readers.closed
+
+
+def test_monitor_runs_only_while_window_visible(app, window):
+    assert not window.monitor.running                  # testlerde pencere hiç gösterilmez
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("ctrl+alt+space", (0x2 | 0x1, 0x20)),
+    ("Win + Shift + J", (0x8 | 0x4, ord("J"))),
+    ("ctrl+f9", (0x2, 0x78)),
+    ("alt+5", (0x1, ord("5"))),
+])
+def test_parse_hotkey(text, expected):
+    assert parse_hotkey(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", "space", "ctrl+", "hyper+a", "ctrl+ş", "ctrl+alt+uzay"])
+def test_parse_hotkey_rejects_bad_input(text):
+    with pytest.raises(HotkeyError):
+        parse_hotkey(text)
+
+
+def test_display_hotkey():
+    assert display_hotkey("ctrl+alt+space") == "Ctrl + Alt + Boşluk"
+
+
+def test_overlay_send_shows_reply(app, window):
+    window.show_overlay()
+    try:
+        window.overlay.input.setText("Saat kaç")
+        window.overlay.input.returnPressed.emit()
+        pump(app, lambda: not window.busy)
+        assert window.worker.assistant.handled == ["Saat kaç"]
+        assert window.overlay.detail_label.text() == "Yaptım: Saat kaç"
+        assert "Yaptım: Saat kaç" in texts(window)      # sohbet geçmişine de yazılır
+        assert window.overlay._hide_timer.isActive()    # bir süre sonra kendiliğinden kapanır
+    finally:
+        window.overlay.hide()
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_overlay_approval_answers_and_syncs_card(app, window, approve):
+    window.show_overlay()
+    try:
+        window.overlay.input.setText("Bilgisayarı kapat")
+        window.overlay.input.returnPressed.emit()
+        pump(app, lambda: window.overlay.approval_row.isVisibleTo(window.overlay))
+        assert "60 saniye" in window.overlay.detail_label.text()
+        button = window.overlay.approve_button if approve else window.overlay.reject_button
+        button.click()
+        pump(app, lambda: not window.busy)
+        assert window.worker.assistant.approvals == [approve]
+        card = window.findChildren(ApprovalCard)[0]
+        assert not card.approve_button.isEnabled()      # sohbetteki kart da cevaplanmış görünür
+        assert not window.overlay.approval_row.isVisibleTo(window.overlay)
+    finally:
+        window.overlay.hide()
+
+
+def test_hotkey_opens_overlay_and_listens_then_closes(app):
+    w, (_, _, speaker) = voice_window(app)
+    try:
+        w.listen_from_anywhere()
+        assert w.overlay.isVisible()
+        pump(app, lambda: speaker.spoken)
+        assert w.overlay.detail_label.text() == "Yaptım: Not defterini aç"
+        w.listen_from_anywhere()                        # ikinci basış kapatır
+        assert not w.overlay.isVisible()
+    finally:
+        w.close()
+
+
+def test_hotkey_while_listening_cancels(app):
+    recorder = FakeRecorder(block=True)
+    w, _ = voice_window(app, recorder=recorder)
+    try:
+        w.listen_from_anywhere()
+        pump(app, lambda: "konuşabilirsin" in w.typing.text())
+        w.listen_from_anywhere()
+        pump(app, lambda: not w.listening)
+        assert recorder.cancelled.is_set()
+        assert w.overlay.detail_label.text() == "Dinleme iptal edildi."
+    finally:
+        w.overlay.hide()
+        w.close()
+
+
+def test_tray_close_hides_instead_of_quitting(app):
+    w = MainWindow(FakeAssistant, tray=True)
+    try:
+        pump(app, lambda: w.ready_ok)
+        w.show()
+        w.close()                                      # kapatma düğmesi: tepsiye gizlenir
+        assert not w.isVisible() and w.thread.isRunning()
+    finally:
+        w._quitting = True
+        w.close()
+    assert not w.thread.isRunning()

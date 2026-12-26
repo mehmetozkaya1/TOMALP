@@ -16,6 +16,9 @@ class AssistantWorker(QObject):
     listen_state = Signal(str)      # "loading", "calibrating", "waiting", "speaking", "done"
     heard = Signal(str)             # duyulan metin ("" = hiçbir şey duyulmadı / iptal)
     voice_failed = Signal(str)      # mikrofon / Whisper / ses hatası
+    level = Signal(float)           # mikrofon seviyesi (çekirdek animasyonu için; saniyede en çok ~30)
+    speaking = Signal(bool)         # sesli okuma başladı / bitti
+    LEVEL_INTERVAL = 1 / 30
 
     def __init__(self, assistant_factory, voice_factory=None):
         """voice_factory() -> (recorder, transcriber, speaker). İlk 🎤 tıklamasında bir kez çağrılır
@@ -25,6 +28,7 @@ class AssistantWorker(QObject):
         self._voice_factory = voice_factory
         self.voice = None
         self._listen_cancelled = False
+        self._last_level = 0.0
         self.assistant = None
         self._approval_event = threading.Event()
         self._approval_answer = False
@@ -75,7 +79,8 @@ class AssistantWorker(QObject):
             if self._listen_cancelled:
                 self.heard.emit("")
                 return
-            audio = recorder.record(on_state=self.listen_state.emit)
+            self._last_level = 0.0
+            audio = recorder.record(on_state=self.listen_state.emit, on_level=self._emit_level)
             if self._listen_cancelled:
                 audio = None
             text = transcriber.transcribe(audio) if audio is not None else ""
@@ -84,14 +89,23 @@ class AssistantWorker(QObject):
             return
         self.heard.emit(text)
 
+    def _emit_level(self, value):
+        now = time.perf_counter()
+        if now - self._last_level >= self.LEVEL_INTERVAL:     # arayüzü sinyale boğmamak için seyrelt
+            self._last_level = now
+            self.level.emit(float(value))
+
     @Slot(str)
     def speak(self, text):
         if self.voice is None or self._closing:
             return
+        self.speaking.emit(True)
         try:
             self.voice[2].speak(text)
         except Exception as e:
             self.voice_failed.emit(f"Sesli okunamadı: {e}")
+        finally:
+            self.speaking.emit(False)
 
     @Slot()
     def warm_up(self):
