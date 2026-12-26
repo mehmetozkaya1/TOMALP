@@ -111,10 +111,8 @@ def print_reply(reply, seconds=None):
         console.print(JSON(json.dumps(reply.result["result"], ensure_ascii=False)), soft_wrap=True)
 
 
-def approval_box(tool_name, args, reason):
-    """Onay sorusunu sarı bir kutu içinde gösterir; cevabı (True/False) döndürür."""
-    was_thinking = current_status is not None
-    stop_thinking()
+def show_approval(tool_name, args, reason):
+    """Onay kutusunu çizer (soru sormaz). Yazılı ve sesli mod ortak kullanır."""
     lines = reason.split("\n")
     # İlk satır genel risk açıklaması; önizleme (asıl önemli kısım) sonraki satırlarda.
     body = Text()
@@ -128,10 +126,67 @@ def approval_box(tool_name, args, reason):
         body.append(preview, style="bold yellow")
     console.print(Panel(body, title="[bold yellow]⚠ Onay gerekiyor[/]", border_style="yellow",
                         expand=False, padding=(0, 1)))
+
+
+def approval_box(tool_name, args, reason):
+    """Onay sorusunu sarı bir kutu içinde gösterir; cevabı (True/False) döndürür."""
+    was_thinking = current_status is not None
+    stop_thinking()
+    show_approval(tool_name, args, reason)
     answer = console.input("[bold yellow]Onaylıyor musun?[/] [dim](e/h)[/] ").strip().lower()
     if was_thinking:
         start_thinking()   # çok adımlı görevde sıradaki adım için beklerken animasyon dönsün
     return answer in ("e", "evet")
+
+
+# ---------- sesli mod ----------
+
+def voice_intro(stt_device, tts_engine):
+    device = "ekran kartı" if stt_device == "cuda" else "işlemci"
+    console.print(Text.assemble(("🎤 Sesli mod", f"bold {ACCENT}"), ("  ·  ", "dim"),
+                                (f"Whisper: {device}", "dim"), ("  ·  ", "dim"), (f"ses: {tts_engine}", "dim")))
+    info("  Enter'a bas ve konuş; susunca kayıt kendiliğinden biter. Çıkmak için 'çık' de ya da q yaz.")
+
+
+def flush_keys():
+    """Klavye arabelleğinde bekleyen tuşları atar. Dinlerken ya da cevap okunurken basılan
+    bir Enter arabellekte kalırsa, sonraki tur onu yeni basış sanıp kendiliğinden başlıyordu."""
+    try:
+        import msvcrt
+    except ImportError:      # Windows dışı
+        return
+    while msvcrt.kbhit():
+        msvcrt.getwch()
+
+
+def wait_for_turn():
+    """Konuşma sırası: Enter = dinlemeye başla. Yazılan metni döndürür ('q' çıkış)."""
+    flush_keys()
+    console.print()
+    return console.input(f"[bold {ACCENT}]🎤[/] [dim]Enter'a bas ve konuş (q: çık)[/] ")
+
+
+def listening():
+    """Kayıt sırasında dönen gösterge; durumu kayıt ilerledikçe güncellenir."""
+    return console.status(Text("Dinliyorum...", style=ACCENT), spinner="point", spinner_style=ACCENT)
+
+
+LISTEN_STATES = {
+    "calibrating": "Ortam sesi ölçülüyor...",
+    "waiting": "Dinliyorum... konuşabilirsin",
+    "speaking": "Seni duyuyorum...",
+    "done": "Yazıya çevriliyor...",
+}
+
+
+def heard(text):
+    console.print(Text.assemble(("Sen ", f"bold {ACCENT}"), ("(sesli) ", "dim"), ("› ", "dim"), (text, "")))
+
+
+def approval_heard(text, approved):
+    mark, style = ("✓ Onaylandı", "bold green") if approved else ("✗ Onaylanmadı", "bold red")
+    console.print(Text.assemble(("  Duyulan: ", "dim"), (repr(text) if text else "(hiçbir şey)", ""),
+                                ("  →  ", "dim"), (mark, style)))
 
 
 def info(message, style="dim"):

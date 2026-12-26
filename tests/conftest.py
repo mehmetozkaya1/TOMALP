@@ -17,6 +17,7 @@ import requests
 
 from assistant import logger
 from assistant.tools import files, system
+from assistant.voice import recorder, stt, tts
 
 
 def _blocked(what):
@@ -41,6 +42,13 @@ def guard(monkeypatch, tmp_path):
     monkeypatch.setattr(files, "send2trash", _blocked("send2trash"))
     # Testler gerçek modele (Ollama) istek göndermesin; hem yavaş hem ekran kartını meşgul eder.
     monkeypatch.setattr(requests, "post", _blocked("requests.post"))
+    # Mikrofon açılmasın, Whisper modeli yüklenmesin (ekran kartı + birkaç saniye).
+    monkeypatch.setattr(recorder, "_open_stream", _blocked("mikrofon (sounddevice.InputStream)"))
+    monkeypatch.setattr(stt, "_load_whisper", _blocked("Whisper modeli yükleme"))
+    # Hoparlörden ses çıkmasın, ses modelleri yüklenmesin.
+    monkeypatch.setattr(tts, "_play", _blocked("ses çalma (sounddevice.play)"))
+    monkeypatch.setattr(tts, "_load_piper", _blocked("Piper modeli yükleme"))
+    monkeypatch.setattr(tts, "_windows_synthesize_wav", _blocked("Windows sesi"))
 
 
 # ---------- Yardımcı sınıflar ----------

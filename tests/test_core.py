@@ -174,13 +174,16 @@ def test_run_chat_session(monkeypatch, capsys, chat):
 def test_commands_do_not_reach_model(monkeypatch, capsys, chat):
     launched = []
     monkeypatch.setattr(main_module, "launch_gui", lambda: launched.append(True))
+    from assistant.voice import voice_mode
+    voice_runs = []
+    monkeypatch.setattr(voice_mode, "run_voice", lambda assistant=None: voice_runs.append(assistant))
     feed_input(monkeypatch, ["/yardim", "/ses", "/arayuz", "/bilinmeyen", "/cik", "buraya gelinmemeli"])
     main_module.run_chat()
     out = capsys.readouterr().out
     assert chat["handled"] == []
     for name in main_module.COMMANDS:
         assert name in out                            # yardım bütün komutları listeler
-    assert "Sesli mod henüz hazır değil." in out
+    assert len(voice_runs) == 1 and voice_runs[0] is not None   # /ses aynı asistanla sesli moda geçti
     assert launched == [True]                         # /arayuz arayüzü ayrı süreçte açtı
     assert "Arayüz ayrı bir pencerede açılıyor" in out
     assert "Bilinmeyen komut: /bilinmeyen" in out

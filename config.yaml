@@ -7,3 +7,21 @@ llm:
   num_ctx: 8192
   keep_alive: "30m"
   timeout_sec: 120
+
+voice:
+  # Whisper (konuşma → yazı). Ölçüm (tests/voice/measure_whisper.py): small + GPU + float16
+  # ~0.2 sn, işlemciyi yormuyor, Qwen'i yavaşlatmıyor. medium GPU'da Qwen'i 2 kat yavaşlatıyor.
+  stt_model: "small"
+  stt_device: "cuda"          # GPU açılamazsa kendiliğinden "cpu"ya düşer
+  stt_compute_type: "float16"
+  # Kayıt: konuşma bittikten sonra bu kadar sessizlik olunca kayıt durur.
+  silence_sec: 0.8
+  max_record_sec: 15          # en uzun kayıt
+  no_speech_timeout_sec: 6    # bu süre hiç konuşulmazsa kayıt boş döner
+  # Sesli cevap: "piper" (dfki, erkek sesi; lisansı ticari kullanıma kapalı) ya da "windows" (Microsoft Tolga, erkek sesi, anında).
+  # İkisini dinlemek için:  python -m assistant.voice.tts
+  tts_engine: "piper"
+  piper_voice: "models/piper/tr_TR-dfki-medium.onnx"
+  piper_length_scale: 1.0     # 1.0 normal; 0.85 ≈ %15 hızlı
+  windows_language: "tr-TR"
+  windows_rate: 1.0           # 1.0 normal; 1.2 = %20 hızlı

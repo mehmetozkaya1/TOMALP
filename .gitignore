@@ -3,3 +3,9 @@ logs/
 __pycache__/
 **/__pycache__/
 .pytest_cache/
+
+# Ses kayıtları (kişisel veri) ve Whisper ölçüm çıktıları
+tests/voice/recordings/
+
+# İndirilen ses modelleri (Piper)
+models/

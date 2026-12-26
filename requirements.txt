@@ -6,3 +6,15 @@ requests
 pyyaml
 rich
 PySide6
+faster-whisper
+sounddevice
+soundfile
+piper-tts
+winrt-runtime
+winrt-Windows.Media.SpeechSynthesis
+winrt-Windows.Storage.Streams
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+# Whisper'ı ekran kartında çalıştırmak için (yoksa işlemciye düşer):
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

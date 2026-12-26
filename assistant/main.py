@@ -17,7 +17,7 @@ COMMANDS = {
     "/yardim": "Komutları listeler",
     "/yeni": "Yeni konuşma başlatır (asistan önceki konuşmayı unutur)",
     "/manuel": "Elle araç çağırma modu (araç adı + JSON); 'q' ile sohbete dönülür",
-    "/ses": "Sesli modu başlatır",
+    "/ses": "Sesli moda geçer (aynı konuşma devam eder; 'çık' deyince buraya dönülür)",
     "/arayuz": "Arayüzü açar",
     "/cik": "Çıkar ('q' de olur)",
 }
@@ -93,7 +93,8 @@ def run_command(command, assistant=None):
         run_cli()
         ui.info("Sohbet moduna dönüldü.")
     elif command == "/ses":
-        ui.info("Sesli mod henüz hazır değil.", style="yellow")
+        from assistant.voice.voice_mode import run_voice   # ses kütüphaneleri sadece gerekince yüklensin
+        run_voice(assistant)
     elif command == "/arayuz":
         launch_gui()
         ui.info("Arayüz ayrı bir pencerede açılıyor; burada yazmaya devam edebilirsin.")
@@ -145,7 +146,8 @@ if __name__ == "__main__":
     if "--manual" in sys.argv:
         run_cli()      # eski mod: araç adı + JSON
     elif "--ses" in sys.argv:
-        print("Sesli mod henüz hazır değil.")
+        from assistant.voice.voice_mode import run_voice
+        run_voice()
     elif "--arayuz" in sys.argv:
         from assistant.gui.__main__ import run as run_gui   # PySide6 sadece arayüz istenince yüklensin
         sys.exit(run_gui())
