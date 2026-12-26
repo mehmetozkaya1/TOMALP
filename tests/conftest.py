@@ -16,7 +16,7 @@ import pytest
 import requests
 
 from assistant import logger
-from assistant.tools import files, system
+from assistant.tools import desktop, files, hardware, launcher, media, reminders, system, window
 from assistant.voice import recorder, stt, tts
 
 
@@ -24,6 +24,16 @@ def _blocked(what):
     def fail(*args, **kwargs):
         raise RuntimeError(f"GÜVENLİK: Testte gerçek {what} çağrısı yapıldı! Sahte fonksiyon kullan.")
     return fail
+
+
+class BlockedApi:
+    """Her metodu hata veren sahte işletim sistemi arayüzü (media.api, window.api ... yerine)."""
+
+    def __init__(self, what):
+        self._what = what
+
+    def __getattr__(self, name):
+        return _blocked(f"{self._what}.{name}")
 
 
 @pytest.fixture(autouse=True)
@@ -49,6 +59,17 @@ def guard(monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "_play", _blocked("ses çalma (sounddevice.play)"))
     monkeypatch.setattr(tts, "_load_piper", _blocked("Piper modeli yükleme"))
     monkeypatch.setattr(tts, "_windows_synthesize_wav", _blocked("Windows sesi"))
+    # Yeni araçların işletim sistemi çağrıları: ses seviyesi, medya tuşları, pencereler, pano,
+    # ekran görüntüsü, parlaklık, Wi-Fi/Bluetooth asla gerçekten değişmesin.
+    monkeypatch.setattr(media, "api", BlockedApi("media.api (ses/medya tuşu)"))
+    monkeypatch.setattr(window, "api", BlockedApi("window.api (pencere)"))
+    monkeypatch.setattr(desktop, "api", BlockedApi("desktop.api (pano/ekran görüntüsü)"))
+    monkeypatch.setattr(hardware, "api", BlockedApi("hardware.api (parlaklık/Wi-Fi/Bluetooth)"))
+    # İnternete istek gitmesin (hava durumu).
+    monkeypatch.setattr(requests, "get", _blocked("requests.get"))
+    # Hatırlatmalar gerçek data/ klasörüne yazılmasın; uygulama listesi önbelleği testler arasında taşınmasın.
+    monkeypatch.setattr(reminders, "STORE_PATH", tmp_path / "data" / "reminders.json")
+    monkeypatch.setattr(launcher, "_cache", {"time": 0.0, "apps": []})
 
 
 # ---------- Yardımcı sınıflar ----------

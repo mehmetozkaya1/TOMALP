@@ -25,3 +25,11 @@ voice:
   piper_length_scale: 1.0     # 1.0 normal; 0.85 ≈ %15 hızlı
   windows_language: "tr-TR"
   windows_rate: 1.0           # 1.0 normal; 1.2 = %20 hızlı
+
+info:
+  # Hava durumu sorulurken şehir söylenmezse kullanılacak şehir, örneğin "İstanbul". Boşsa asistan sorar.
+  home_city: "Ankara"
+
+reminders:
+  # Hatırlatma zamanı gelince bildirimle birlikte sesli de okunsun mu?
+  speak: true

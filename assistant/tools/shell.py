@@ -76,6 +76,6 @@ register_tool(
     params=RunPowershellParams,
     summary=(
         "PowerShell komutu çalıştırır; SON ÇARE: yalnızca listedeki diğer araçların hiçbiri "
-        "isteği karşılamıyorsa kullan (örneğin IP adresi, Windows sürümü)."
+        "isteği karşılamıyorsa kullan (örneğin IP adresi, ağ bilgisi)."
     )
 )

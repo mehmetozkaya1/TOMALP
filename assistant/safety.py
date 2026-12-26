@@ -28,6 +28,11 @@ FORBIDDEN_COMMANDS = {
 
 
 def classify(tool, args):
+    if tool.risk_check is not None:
+        level, reason = tool.risk_check(args)
+        if not isinstance(level, RiskLevel):
+            raise ValueError(f"{tool.name} aracının risk_check'i geçersiz bir seviye döndürdü: {level!r}")
+        return level, reason
     if tool.name != "run_powershell":
         return tool.risk, "Aracın kendi risk seviyesi."
 

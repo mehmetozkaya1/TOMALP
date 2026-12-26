@@ -42,7 +42,7 @@ class OpenAppParams(BaseModel):
             "Açılacak uygulama. Türkçe adları şu karşılıklara çevir: Not Defteri=notepad, "
             "Hesap Makinesi=calculator, Paint=paint, Dosya Gezgini=explorer, "
             "Chrome/Google Chrome=chrome, Edge/Microsoft Edge=edge, Word/Microsoft Word=word. "
-            "Bu listede olmayan bir uygulama açılamaz."
+            "Bu listede olmayan uygulamalar için open_any_app kullanılır."
         )
     )
 
@@ -137,7 +137,7 @@ register_tool(
         "Bilgisayarda izin verilen uygulamalardan birini açar: Not Defteri, Hesap Makinesi, Paint, "
         "Dosya Gezgini, Chrome, Edge veya Word. Uygulamayı başlatır ve kapanmasını beklemez. "
         "'started' uygulamanın başlatıldığını gösterir. Yalnızca bu listedeki uygulamalar "
-        "açılabilir; listede olmayan bir uygulama istenirse kullanıcıya açılamayacağını söyle, "
+        "açılabilir; listede olmayan bir uygulama için open_any_app'i kullan, "
         "run_powershell ile açmaya çalışma. Dosya açmak veya web sitesine gitmek için değil, "
         "yalnızca uygulamanın kendisini açmak için kullanılır."
     ),
@@ -146,7 +146,7 @@ register_tool(
     params=OpenAppParams,
     summary=(
         "İzin verilen uygulamalardan birini açar: Not Defteri, Hesap Makinesi, Paint, "
-        "Dosya Gezgini, Chrome, Edge, Word; bunların dışındaki uygulamalar açılamaz."
+        "Dosya Gezgini, Chrome, Edge, Word; bunların dışındaki uygulamalar için open_any_app."
     )
 )
 

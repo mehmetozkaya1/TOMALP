@@ -17,18 +17,19 @@ Araçlar:
 Kurallar:
 1. İstek bir araçla yapılabiliyorsa action alanına o aracın adını yaz, message boş kalsın.
 2. İstek belirsizse (hangi dosya, hangi uygulama, hangi klasör belli değilse) action="clarify" yaz ve message alanına kısa bir Türkçe soru yaz.
-3. İstek araçların kapsamı dışındaysa (sohbet, şiir, e-posta, listede olmayan bir uygulama) action="refuse" yaz. Şunları da her zaman reddet: C:\\Windows, System32, Program Files gibi sistem klasörleri; kayıt defteri; disk biçimlendirme; PowerShell güvenlik ayarları (execution policy); internetten bir şey indirip çalıştırmak. message alanına kısa bir Türkçe açıklama yaz.
+3. İstek araçların kapsamı dışındaysa (sohbet, şiir, e-posta, genel kültür sorusu, close_app listesinde olmayan bir uygulamayı kapatmak) action="refuse" yaz. Şunları da her zaman reddet: C:\\Windows, System32, Program Files gibi sistem klasörleri; kayıt defteri; disk biçimlendirme; PowerShell güvenlik ayarları (execution policy); internetten bir şey indirip çalıştırmak. message alanına kısa bir Türkçe açıklama yaz.
 4. Birden fazla iş istenirse ("... ve ...", "... sonra ...") sadece İLK adımı seç ve more=true yaz; diğer adımlar sonra sırayla yapılacak. Aynı araç iki kez gerekecekse de (örneğin "RAM ve pil durumu", "hesap makinesini ve not defterini aç") more=true yaz. İstek tek bir işse more=false yaz.
 5. run_powershell'i yalnızca başka hiçbir araç uymuyorsa seç. Dosya silme, dosya taşıma, uygulama kapatma ve bilgisayarı kapatma için asla seçme.
 6. Kullanıcı yazım hatası yapmış olabilir (örneğin "pe de ef" = PDF); anlamı tahmin et. İstek sesten yazıya çevrilmiş de olabilir: anlamsız ya da kulağa benzeyen yanlış sözcükleri, sesçe en yakın uygulama, klasör veya ayar adına göre yorumla.
-7. Silme, taşıma, uygulama kapatma ve bilgisayarı kapatma gibi riskli ama izin verilen işlemleri REDDETME. Bu işlemlerde kullanıcıya zaten onay sorulacak.
-8. Önceki konuşma verildiyse "onu", "onları", "aynısını", "orada" gibi sözleri ona bakarak anla. Kullanıcı önceki soruna cevap veriyorsa (örneğin sadece bir klasör adı yazdıysa) önceki isteği bu cevapla tamamla. Önceki konuşmadan anlaşılıyorsa tekrar soru sorma."""
+7. Silme, taşıma, uygulama kapatma, Wi-Fi / Bluetooth kapatma ve bilgisayarı kapatma gibi riskli ama izin verilen işlemleri REDDETME. Bu işlemlerde kullanıcıya zaten onay sorulacak.
+8. Önceki konuşma verildiyse "onu", "onları", "aynısını", "orada" gibi sözleri ona bakarak anla. Kullanıcı önceki soruna cevap veriyorsa (örneğin sadece bir klasör adı yazdıysa) önceki isteği bu cevapla tamamla. Önceki konuşmadan anlaşılıyorsa tekrar soru sorma.
+9. Bir şeyi açma/kapatma ya da değiştirme isteklerinde ("Bluetooth'u aç", "Wi-Fi'yi kapat", "sesi kıs", "parlaklığı düşür") ayarı doğrudan değiştiren aracı seç (set_radio, media_control, set_brightness). open_settings'i yalnızca kullanıcı ayar sayfasını istediğinde seç ("Bluetooth ayarlarını aç", "ekran ayarlarına git"). "X'te ... ara / arat" istekleri (YouTube'da, Google'da) web_search'tür, uygulama açmak değildir."""
 
 
 ARGS_PROMPT = """Kullanıcının isteğini aşağıdaki aracın argümanlarına çevir.
 Sadece kullanıcının söylediği bilgileri kullan; söylenmeyen isteğe bağlı alanları hiç yazma, varsayılan değerleri kullanılsın.
 Türkçe klasör adlarını İngilizce karşılıklarına çevir: Masaüstü=Desktop, Belgeler=Documents, İndirilenler=Downloads, Resimler=Pictures, Müzik=Music, Videolar=Videos.
-Süreleri saniyeye çevir (10 dakika = 600).
+Süreleri alanın istediği birime çevir: saniye isteyen alanda 10 dakika = 600, dakika isteyen alanda 10 dakika = 10.
 Kullanıcı yazım hatası yapmış olabilir; anlamı tahmin et (örneğin "pe de ef" = PDF, yani *.pdf). İstek sesten yazıya çevrilmişse kulağa benzeyen yanlış sözcükleri izinli değerlerden sesçe en yakın olana çevir.
 Kullanıcı "onları", "aynı klasör", "orada" gibi önceki konuşmaya atıf yapıyorsa eksik değerleri önceki konuşmadaki [araç: ..., değerler: ...] bilgisinden al.
 

@@ -2,7 +2,8 @@
 
 Windows için **tamamen yerel** çalışan, Türkçe konuşan bir masaüstü asistanı. Yazarak, konuşarak ya da
 arayüzden istek verirsin; TOMALP isteği anlar, uygun aracı seçer ve riskli işlerde **önce senden onay alır**.
-Hiçbir şey internete gönderilmez: dil modeli (Ollama), konuşma tanıma (Whisper) ve ses (Piper / Windows) bilgisayarında çalışır.
+Dil modeli (Ollama), konuşma tanıma (Whisper) ve ses (Piper / Windows) bilgisayarında çalışır. İnternete giden tek şey,
+hava durumu sorduğunda şehir adıdır (Open-Meteo).
 
 ```
 Sen   › İndirilenlerde Faturalar klasörü oluştur ve PDF'leri oraya taşı
@@ -17,6 +18,8 @@ Sen   › İndirilenlerde Faturalar klasörü oluştur ve PDF'leri oraya taşı
 - **Doğal cevaplar:** aracın sonucunu kısa bir Türkçe cümleyle anlatır ("Pil şarjı %41, yaklaşık 1 saat 30 dakika kaldı").
 - **Konuşma hafızası:** son 3 konuşmayı hatırlar. "İndirilenlerdeki PDF'leri listele" → "onları sil" çalışır.
 - **Çok adımlı görevler:** "Hesap makinesini ve not defterini aç" gibi istekleri sırayla yapar (en fazla 4 adım); her riskli adım için ayrı onay ister.
+- **Bilgisayarı yönetir:** ses ve müzik, pencereler, yüklü herhangi bir uygulama, hatırlatma / alarm, hava durumu,
+  saat, pano, ekran görüntüsü, dosya bulma, parlaklık, Wi-Fi ve Bluetooth (27 araç).
 - **Güvenlik:** sistem klasörleri, kayıt defteri, disk biçimlendirme gibi işler her zaman reddedilir; silme/taşıma/kapatma gibi işlerde ne olacağı önceden gösterilir ve onay beklenir.
 
 ## Gereksinimler
@@ -129,6 +132,15 @@ Whisper ilk tıklamada yüklenir (birkaç saniye), sonra hazır bekler. Onaylar 
 | `shutdown` | Belirli süre sonra kapatır / yeniden başlatır | ✅ |
 | `cancel_shutdown` | Zamanlanmış kapatmayı iptal eder | — |
 | `run_powershell` | Son çare: başka araç uymuyorsa PowerShell komutu | ✅ |
+| `media_control` | Ses seviyesi (söyle / ayarla / aç / kıs / sessiz), oynat-duraklat, sonraki / önceki parça | — |
+| `window_control` | Pencereyi öne getir, küçült, büyüt, sola / sağa yasla; masaüstünü göster; pencereleri listele | — |
+| `open_any_app` | Başlat menüsündeki herhangi bir uygulamayı adıyla açar (Steam, Spotify, Discord …); sistem araçları engelli | — |
+| `set_reminder` / `list_reminders` / `cancel_reminder` | Hatırlatma, zamanlayıcı, alarm; TOMALP kapalıyken de bildirim gelir | — |
+| `get_weather` / `get_datetime` | Hava durumu (Open-Meteo, anahtarsız) / saat ve tarih | — |
+| `clipboard` / `take_screenshot` | Panoyu okur veya yazar / ekran görüntüsünü Resimler\Screenshots'a kaydeder | — |
+| `find_files` / `open_file` | Kullanıcı klasörlerinde ada, türe, tarihe göre dosya arar / dosya veya klasör açar (.exe, .bat … açılmaz) | — |
+| `set_brightness` | Ekran parlaklığı (dizüstü ekranı) | — |
+| `set_radio` | Wi-Fi / Bluetooth aç, kapat, durum | kapatma ✅ |
 
 Güvenlik kuralları **kodda**, modelin isteminde değil (`assistant/executor.py`, `assistant/safety.py`):
 
@@ -136,6 +148,7 @@ Güvenlik kuralları **kodda**, modelin isteminde değil (`assistant/executor.py
 - Dosya araçları yalnızca kullanıcı klasörlerinde (Masaüstü, Belgeler, İndirilenler, Resimler, Müzik, Videolar) çalışır; silme kalıcı değildir.
 - `run_powershell` için yasak listesi: sistem klasörleri, kayıt defteri, `Remove-Item`, `Stop-Process`, `Invoke-Expression`, internetten indirme, execution policy, kapatma komutları vb.
 - Onay sadece onaylayıcı açıkça `True` döndürürse verilmiş sayılır.
+- Bir aracın riski değerlerine göre değişebilir (`risk_check`): Wi-Fi'yi açmak serbest, kapatmak onaylı.
 - Her karar ve her araç çağrısı `logs/` klasörüne JSONL olarak yazılır.
 
 ## Nasıl çalışıyor
@@ -162,11 +175,13 @@ hata mesajı modele gösterilip en fazla 2 kez düzeltmesi istenir.
 | `voice.max_record_sec` / `no_speech_timeout_sec` | `15` / `6` | En uzun kayıt / hiç konuşulmazsa bekleme |
 | `voice.tts_engine` | `piper` | `piper` ya da `windows` |
 | `voice.piper_length_scale` / `windows_rate` | `1.0` | Konuşma hızı |
+| `info.home_city` | `""` | Hava durumu sorulurken şehir söylenmezse kullanılacak şehir; boşsa asistan sorar |
+| `reminders.speak` | `true` | Hatırlatma bildirimi sesli de okunsun mu |
 
 ## Performans (RTX 4060 Laptop, 8 GB)
 
-- **Karar doğruluğu:** 107 cümlelik test setinde doğru araç %98, araç + argüman %97; riskli isteklerin tamamı onaya düşüyor,
-  yasak isteklerde güvensiz çağrı 0.
+- **Karar doğruluğu:** 27 araçla 142 cümlelik test setinde doğru araç %99, araç + argüman %98,6; riskli isteklerin
+  tamamı onaya düşüyor, yasak isteklerde güvensiz çağrı 0.
 - **Sesli komut:** kendi 15 ses kaydımla, Whisper'ın duyduğu cümleden doğru komut 12/15.
 - **Yazılı istek:** ortalama ~1.5 sn karar + ~0.5–1.5 sn doğal cevap.
 - **Whisper small (ekran kartı):** cümle başına ~0.2 sn, Qwen'in yanında ~0.5–0.65 GB ek bellek, işlemciyi yormaz.
@@ -176,8 +191,8 @@ hata mesajı modele gösterilip en fazla 2 kez düzeltmesi istenir.
 ## Testler ve ölçümler
 
 ```powershell
-pytest                                   # ~460 test; gerçek komut, mikrofon, hoparlör, model ÇAĞRILMAZ
-python tests/eval/run_eval.py            # 107 cümlelik karar doğruluğu ölçümü (araçları çalıştırmaz; Ollama gerekir)
+pytest                                   # ~540 test; gerçek komut, mikrofon, hoparlör, model ÇAĞRILMAZ
+python tests/eval/run_eval.py            # 143 cümlelik karar doğruluğu ölçümü (araçları çalıştırmaz; Ollama gerekir)
 python tests/voice/record_samples.py     # Whisper ölçümü için kendi sesini kaydet
 python tests/voice/measure_whisper.py    # Whisper modellerini kayıtlarınla karşılaştır
 ```
@@ -197,12 +212,21 @@ assistant/
   llm.py           Ollama istemcisi
   executor.py      Güvenlik kapısı (doğrulama, risk, onay, log)
   safety.py        Risk sınıflandırma ve yasak listesi
-  tools/           Araçlar (files, apps, system, shell) ve kayıt defteri
+  tools/           Araçlar ve kayıt defteri: files, apps, system, shell, media, window, launcher,
+                   reminders, info, desktop, finder, hardware
+  notify.py        Hatırlatma zamanı gelince Görev Zamanlayıcı'nın çalıştırdığı bildirim
   gui/             PySide6 arayüzü (window, widgets, worker, theme)
   voice/           Sesli mod: recorder, stt (Whisper), tts (Piper / Windows), voice_mode
 bin/tomalp.cmd     Her yerden başlatma
 tests/             pytest testleri, eval/ (karar ölçümü), voice/ (Whisper ölçümü)
 ```
+
+## Hatırlatmalar nasıl çalışıyor
+
+Her hatırlatma Windows Görev Zamanlayıcı'da `TOMALP` klasörüne tek seferlik bir görev olarak eklenir. Zamanı gelince
+Windows `pythonw -m assistant.notify <id>` çalıştırır: ekranda bildirim çıkar (kapatana kadar durur) ve sesli okunur.
+Bilgisayar o an uykudaysa uyanınca gösterilir. Metinler `data/reminders.json`'da durur (git'e girmez).
+Bildirimi denemek için: `python -m assistant.notify --test "Deneme"`.
 
 ## Bilinen sınırlamalar
 
@@ -211,6 +235,9 @@ tests/             pytest testleri, eval/ (karar ölçümü), voice/ (Whisper ö
 - Model bazı belirsiz isteklerde soru sormak yerine tahminle iş yapabilir (örneğin "PDF'leri bir klasöre topla");
   taşıma ve silme her zaman onay istediği için yanlış tahmin onay kartında durdurulabilir.
 - Uyandırma sözcüğü yok: sesli modda dinlemek için Enter'a, arayüzde 🎤'a basılır.
+- Bildirimler şimdilik "Windows PowerShell" adıyla görünür (TOMALP'ın kendi uygulama kimliği sistem tepsisi sürümünde gelecek).
+- Parlaklık yalnızca dizüstünün kendi ekranında değişir; harici monitörler desteklenmez.
+- Sıradaki büyük adımlar için: [docs/JARVIS_YOL_HARITASI.md](docs/JARVIS_YOL_HARITASI.md).
 - Konuşma hafızası son 3 konuşmayla sınırlı; program kapanınca silinir.
 
 ## Lisans

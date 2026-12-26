@@ -9,3 +9,9 @@ tests/voice/recordings/
 
 # İndirilen ses modelleri (Piper)
 models/
+
+# Claude Code kişisel ayarları
+.claude/settings.local.json
+
+# Hatırlatmalar gibi kişisel çalışma verileri
+data/

@@ -2,3 +2,11 @@ from . import shell
 from . import files
 from . import apps
 from . import system
+from . import media
+from . import window
+from . import launcher
+from . import reminders
+from . import info
+from . import desktop
+from . import finder
+from . import hardware

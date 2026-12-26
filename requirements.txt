@@ -15,6 +15,12 @@ winrt-Windows.Media.SpeechSynthesis
 winrt-Windows.Storage.Streams
 winrt-Windows.Foundation
 winrt-Windows.Foundation.Collections
+# Jarvis araçları: ses seviyesi, ekran görüntüsü, Wi-Fi/Bluetooth, bildirimler
+pycaw
+pillow
+winrt-Windows.Devices.Radios
+winrt-Windows.UI.Notifications
+winrt-Windows.Data.Xml.Dom
 # Whisper'ı ekran kartında çalıştırmak için (yoksa işlemciye düşer):
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*

@@ -15,6 +15,10 @@ ALL_TOOLS = {
     "run_powershell", "list_files", "create_folder", "delete_files", "move_files",
     "open_app", "close_app", "web_search", "system_info", "open_settings",
     "lock_pc", "shutdown", "cancel_shutdown",
+    # Jarvis araçları
+    "media_control", "window_control", "open_any_app", "set_reminder", "list_reminders", "cancel_reminder",
+    "get_weather", "get_datetime", "clipboard", "take_screenshot", "find_files", "open_file",
+    "set_brightness", "set_radio",
 }
 APPROVAL_TOOLS = {"run_powershell", "delete_files", "move_files", "close_app", "shutdown"}
 
@@ -69,7 +73,12 @@ def test_risky_tools_need_approval():
 
 def test_risky_tools_with_preview():
     with_preview = {name for name, tool in registry.TOOLS.items() if tool.preview is not None}
-    assert with_preview == {"delete_files", "move_files", "close_app", "shutdown"}
+    assert with_preview == {"delete_files", "move_files", "close_app", "shutdown", "set_radio"}
+
+
+def test_only_radio_has_argument_dependent_risk():
+    """Değerlere göre risk değiştiren tek araç set_radio (kapatma onaylı, açma serbest)."""
+    assert {name for name, tool in registry.TOOLS.items() if tool.risk_check is not None} == {"set_radio"}
 
 
 @pytest.mark.parametrize("name", sorted(ALL_TOOLS))

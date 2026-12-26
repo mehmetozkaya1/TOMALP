@@ -263,18 +263,19 @@ register_tool(
     description=(
         "Windows Ayarlar uygulamasını istenen sayfada açar: Bluetooth, Wi-Fi, ekran, ses, pil, "
         "bildirimler, arka plan, uygulamalar veya Windows Update. Yalnızca sayfayı gösterir, "
-        "hiçbir ayarı kendisi değiştirmez; değişikliği kullanıcı yapar. Kullanıcı bir ayarı "
-        "açmak/kapatmak veya değiştirmek istediğinde (örneğin 'Bluetooth'u aç', 'parlaklığı "
-        "düşür') ilgili sayfayı aç ve ayarı oradan değiştirebileceğini söyle; ayarı "
-        "run_powershell ile değiştirmeye çalışma. Listede olmayan bir sayfa istenirse en yakın "
-        "sayfayı ya da 'home'u aç."
+        "hiçbir ayarı kendisi değiştirmez; değişikliği kullanıcı yapar. Wi-Fi / Bluetooth'u açıp "
+        "kapatmak için set_radio'yu, parlaklığı değiştirmek için set_brightness'ı, sesi değiştirmek "
+        "için media_control'ü kullan; bu aracı yalnızca kullanıcı ayar SAYFASINI görmek istediğinde "
+        "('Bluetooth ayarlarını aç', 'ekran ayarlarına git') ya da bu araçların yapamadığı bir ayar için "
+        "kullan. Ayarı run_powershell ile değiştirmeye çalışma. Listede olmayan bir sayfa istenirse en "
+        "yakın sayfayı ya da 'home'u aç."
     ),
     func=open_settings,
     risk_level=RiskLevel.SAFE,
     params=OpenSettingsParams,
     summary=(
-        "Windows Ayarlar'ı ilgili sayfada açar (Bluetooth, Wi-Fi, ekran/parlaklık, ses, pil, "
-        "bildirimler, arka plan, uygulamalar, güncelleme); ayarı kendisi değiştirmez."
+        "Windows Ayarlar'ı ilgili sayfada açar (Bluetooth, Wi-Fi, ekran, ses, pil, bildirimler, arka "
+        "plan, uygulamalar, güncelleme); ayarı değiştirmez, kullanıcı 'ayarlarını aç' dediğinde kullan."
     )
 )
 
