@@ -1,6 +1,9 @@
 import json
+import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 from assistant import cli_ui as ui
 from assistant.llm import OllamaClient, load_config
@@ -62,6 +65,19 @@ def run_cli():
         print_result(result)
 
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def launch_gui():
+    """Arayüzü AYRI bir süreçte açar; CLI çalışmaya devam eder.
+    pythonw.exe konsol penceresi açmaz; yoksa normal python kullanılır."""
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    exe = str(pythonw if pythonw.exists() else sys.executable)
+    env = dict(os.environ, PYTHONPATH=str(PROJECT_ROOT))
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([exe, "-m", "assistant.gui"], cwd=str(PROJECT_ROOT), env=env, creationflags=flags)
+
+
 def run_command(command, assistant=None):
     """Bir '/' komutunu işler. Sohbete devam edilecekse True, çıkılacaksa False döndürür."""
     command = command.strip().lower()
@@ -79,7 +95,8 @@ def run_command(command, assistant=None):
     elif command == "/ses":
         ui.info("Sesli mod henüz hazır değil.", style="yellow")
     elif command == "/arayuz":
-        ui.info("Arayüz henüz hazır değil.", style="yellow")
+        launch_gui()
+        ui.info("Arayüz ayrı bir pencerede açılıyor; burada yazmaya devam edebilirsin.")
     else:
         ui.info(f"Bilinmeyen komut: {command}. Komutları görmek için /yardim yazın.", style="yellow")
     return True
@@ -130,6 +147,7 @@ if __name__ == "__main__":
     elif "--ses" in sys.argv:
         print("Sesli mod henüz hazır değil.")
     elif "--arayuz" in sys.argv:
-        print("Arayüz henüz hazır değil.")
+        from assistant.gui.__main__ import run as run_gui   # PySide6 sadece arayüz istenince yüklensin
+        sys.exit(run_gui())
     else:
         run_chat()     # varsayılan: Türkçe cümle
