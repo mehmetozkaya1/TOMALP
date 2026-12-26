@@ -147,8 +147,12 @@ def build_session(voice_config):
     return VoiceSession(recorder, transcriber, speaker, approval_recorder)
 
 
-def run_voice(assistant=None):
-    """Sesli modu başlatır.
+TTS_ENGINES = ("piper", "windows")
+
+
+def run_voice(assistant=None, tts_engine=None):
+    """Sesli modu başlatır. tts_engine ("piper"/"windows") verilirse config'deki sesin yerine
+    sadece bu oturum için o kullanılır.
     assistant verilirse (CLI'deki /ses) aynı asistan ve hafıza kullanılır; çıkınca yazılı moda dönülür.
     Verilmezse (tomalp --ses) her şey burada kurulur."""
     from assistant.core import Assistant
@@ -159,7 +163,12 @@ def run_voice(assistant=None):
     if standalone:
         ui.show_banner(config["llm"]["model"])
     try:
-        session = build_session(config.get("voice", {}))
+        voice_config = dict(config.get("voice", {}))
+        if tts_engine:
+            if tts_engine not in TTS_ENGINES:
+                raise VoiceError(f"Bilinmeyen ses: {tts_engine!r} (seçenekler: {', '.join(TTS_ENGINES)})")
+            voice_config["tts_engine"] = tts_engine
+        session = build_session(voice_config)
     except VoiceError as e:
         ui.info(f"Sesli mod başlatılamadı: {e}", style="bold red")
         return

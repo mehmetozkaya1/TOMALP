@@ -17,7 +17,7 @@ COMMANDS = {
     "/yardim": "Komutları listeler",
     "/yeni": "Yeni konuşma başlatır (asistan önceki konuşmayı unutur)",
     "/manuel": "Elle araç çağırma modu (araç adı + JSON); 'q' ile sohbete dönülür",
-    "/ses": "Sesli moda geçer (aynı konuşma devam eder; 'çık' deyince buraya dönülür)",
+    "/ses": "Sesli moda geçer; '/ses windows' ya da '/ses piper' ile ses seçilir ('çık' deyince buraya dönülür)",
     "/arayuz": "Arayüzü açar",
     "/cik": "Çıkar ('q' de olur)",
 }
@@ -80,7 +80,8 @@ def launch_gui():
 
 def run_command(command, assistant=None):
     """Bir '/' komutunu işler. Sohbete devam edilecekse True, çıkılacaksa False döndürür."""
-    command = command.strip().lower()
+    command, _, argument = command.strip().lower().partition(" ")
+    argument = argument.strip()
     if command == "/cik":
         return False
     if command == "/yardim":
@@ -94,7 +95,7 @@ def run_command(command, assistant=None):
         ui.info("Sohbet moduna dönüldü.")
     elif command == "/ses":
         from assistant.voice.voice_mode import run_voice   # ses kütüphaneleri sadece gerekince yüklensin
-        run_voice(assistant)
+        run_voice(assistant, tts_engine=argument or None)
     elif command == "/arayuz":
         launch_gui()
         ui.info("Arayüz ayrı bir pencerede açılıyor; burada yazmaya devam edebilirsin.")
@@ -142,12 +143,21 @@ def run_chat():
     ui.goodbye()
 
 
+def option_value(name):
+    """'--tts windows' gibi bir seçeneğin değerini döndürür; yoksa None."""
+    if name in sys.argv:
+        index = sys.argv.index(name)
+        if index + 1 < len(sys.argv):
+            return sys.argv[index + 1]
+    return None
+
+
 if __name__ == "__main__":
     if "--manual" in sys.argv:
         run_cli()      # eski mod: araç adı + JSON
     elif "--ses" in sys.argv:
         from assistant.voice.voice_mode import run_voice
-        run_voice()
+        run_voice(tts_engine=option_value("--tts"))
     elif "--arayuz" in sys.argv:
         from assistant.gui.__main__ import run as run_gui   # PySide6 sadece arayüz istenince yüklensin
         sys.exit(run_gui())

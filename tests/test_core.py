@@ -176,7 +176,8 @@ def test_commands_do_not_reach_model(monkeypatch, capsys, chat):
     monkeypatch.setattr(main_module, "launch_gui", lambda: launched.append(True))
     from assistant.voice import voice_mode
     voice_runs = []
-    monkeypatch.setattr(voice_mode, "run_voice", lambda assistant=None: voice_runs.append(assistant))
+    monkeypatch.setattr(voice_mode, "run_voice",
+                        lambda assistant=None, tts_engine=None: voice_runs.append(assistant))
     feed_input(monkeypatch, ["/yardim", "/ses", "/arayuz", "/bilinmeyen", "/cik", "buraya gelinmemeli"])
     main_module.run_chat()
     out = capsys.readouterr().out
@@ -397,3 +398,19 @@ def test_launch_gui_starts_detached_process(monkeypatch):
     assert args[0].lower().endswith(("pythonw.exe", "python.exe"))
     assert kw["cwd"] == str(main_module.PROJECT_ROOT)
     assert kw["env"]["PYTHONPATH"] == str(main_module.PROJECT_ROOT)
+
+
+def test_ses_command_passes_voice_choice(monkeypatch, capsys, chat):
+    from assistant.voice import voice_mode
+    runs = []
+    monkeypatch.setattr(voice_mode, "run_voice", lambda assistant=None, tts_engine=None: runs.append(tts_engine))
+    feed_input(monkeypatch, ["/ses windows", "/ses", "/SES Piper", "q"])
+    main_module.run_chat()
+    assert runs == ["windows", None, "piper"]          # argümansız: config'deki ses
+
+
+@pytest.mark.parametrize("argv, expected", [(["main", "--ses", "--tts", "windows"], "windows"),
+                                            (["main", "--ses"], None), (["main", "--ses", "--tts"], None)])
+def test_option_value(monkeypatch, argv, expected):
+    monkeypatch.setattr(main_module.sys, "argv", argv)
+    assert main_module.option_value("--tts") == expected

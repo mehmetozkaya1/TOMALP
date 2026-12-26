@@ -274,3 +274,23 @@ def test_wait_for_turn_discards_buffered_keys(monkeypatch):
     feed_keys(monkeypatch, ["q"])
     assert cli_ui.wait_for_turn() == "q"
     assert buffered == []                            # eski tuşlar atıldı, yeni giriş beklendi
+
+
+@pytest.mark.parametrize("engine", ["windows", "piper", None])
+def test_run_voice_tts_choice_overrides_config(monkeypatch, engine):
+    seen = []
+
+    def fake_build(cfg):
+        seen.append(cfg.get("tts_engine"))
+        return session(recorder_results=[])
+    monkeypatch.setattr(voice_mode, "build_session", fake_build)
+    monkeypatch.setattr(VoiceSession, "run", lambda self, assistant: None)
+    voice_mode.run_voice(FakeAssistant(), tts_engine=engine)
+    from assistant.llm import load_config
+    assert seen == [engine or load_config()["voice"]["tts_engine"]]
+
+
+def test_run_voice_unknown_tts_engine(monkeypatch, capsys):
+    monkeypatch.setattr(voice_mode, "build_session", lambda cfg: pytest.fail("kurulmamalıydı"))
+    voice_mode.run_voice(FakeAssistant(), tts_engine="robot")
+    assert "Bilinmeyen ses: 'robot' (seçenekler: piper, windows)" in capsys.readouterr().out
