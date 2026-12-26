@@ -32,6 +32,26 @@ Kullanıcı yazım hatası yapmış olabilir; anlamı tahmin et (örneğin "pe d
 
 Araç:
 {tool}"""
+
+
+ANSWER_PROMPT = """Sen TOMALP adında bir masaüstü asistanısın. Kullanıcının isteği üzerine bir araç çalıştırıldı; sonucu aşağıda.
+Bu sonucu kullanıcıya Türkçe, doğal ve düzgün bir dille anlat.
+Kurallar:
+- Basit işlerde (uygulama açma, kilitleme, klasör oluşturma) TEK kısa cümle yaz, örneğin "Hesap makinesini açtım." Bilgi içeren sonuçlarda en fazla iki cümle yaz.
+- Sadece sonuçta yazan bilgileri kullan; sonuçta olmayan hiçbir şeyi uydurma. Tavsiye veya "artık şunu yapabilirsiniz" gibi ekler yazma.
+- Kullanıcı yazım hatası yapmış olabilir; neyin arandığını kullanıcının yazdığından değil, "Kullanılan değerler" satırından anla.
+- Teknik alan adlarını (total_gb, started, percent gibi) aynen yazma; anlaşılır sözcüklerle söyle.
+- Sayıları yuvarlayabilirsin ama değiştirme. Saniyeleri saat ve dakikaya çevir (5400 saniye = 1 saat 30 dakika).
+- Liste uzunsa hepsini sayma: kaç tane olduğunu söyle ve en fazla üç örnek ver.
+- Liste boşsa bunu açıkça söyle (örneğin "hiç PDF dosyası bulunamadı").
+- Selamlama veya soru ekleme.
+
+Kullanıcının isteği: {user_text}
+Çalışan araç: {tool_name}
+Kullanılan değerler: {args}
+Sonuç: {result}"""
+
+MAX_RESULT_CHARS = 3000
 MAX_RETRIES = 2 # İlk denemeden sonra en fazla kaç kez düzeltme istenecek
 
 @dataclass
@@ -90,7 +110,21 @@ def think(client, user_text):
     else:
         args = fill_args(client, user_text, action)
         decision = Decision(kind="tool_call", tool=action, args=args)
-    # Her karar (araç, soru, ret) loglanır; sesli aşamada hata ayıklamak için.
-    log_event("decision", user_text=user_text, kind=decision.kind, tool=decision.tool,
-              args=decision.args, message=decision.message)
+    log_event("decision", user_text=user_text, kind=decision.kind, tool=decision.tool, args=decision.args, message=decision.message)
     return decision
+
+
+def answer(client, user_text, tool_name, result, args=None):
+    result = json.dumps(result, ensure_ascii=False)
+    if len(result) > MAX_RESULT_CHARS:
+        result = result[:MAX_RESULT_CHARS] + " ... (sonucun devamı kesildi)"
+    args = json.dumps(args or {}, ensure_ascii=False)
+    prompt = ANSWER_PROMPT.format(user_text=user_text, tool_name=tool_name, args=args, result=result)
+    messages = []
+    messages.append({
+        "role": "user", "content": prompt
+    })
+    response = client.chat(messages)
+    if not isinstance(response, str) or response.strip() == "":
+        raise LLMError("LLM boş cevap döndürdü.")
+    return response.strip()

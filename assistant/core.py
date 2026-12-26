@@ -1,23 +1,20 @@
 from dataclasses import dataclass
 
 from assistant.executor import execute
-from assistant.brain import route, think
+from assistant.brain import route, think, answer
 from assistant.errors import LLMError
 
 
 @dataclass
 class Reply:
-    kind: str                   # "done" (araç çalıştı), "clarify", "refuse" veya "error"
-    message: str                # kullanıcıya gösterilecek / sesle okunacak kısa metin
+    kind: str # "done" (araç çalıştı), "clarify", "refuse" veya "error"
+    message: str # kullanıcıya gösterilecek / sesle okunacak kısa metin
     tool: str | None = None
     args: dict | None = None
     result: dict | None = None  # execute'un döndürdüğü sözlük (ayrıntı için)
 
 
 class Assistant:
-    """Bütün modların (CLI, arayüz, ses) ortak çekirdeği: metin -> karar -> güvenli çalıştırma -> cevap.
-    Ekrana hiçbir şey YAZMAZ; ne gösterileceğine her mod kendisi karar verir."""
-
     def __init__(self, client, approver):
         self.client = client
         self.approver = approver
@@ -40,7 +37,11 @@ class Assistant:
         response = execute(decision.tool, decision.args, approver=self.approver)
         details = {"tool": decision.tool, "args": decision.args, "result": response}
         if response["status"] == "ok":
-            return Reply(kind="done", message="Tamam.", **details)
+            try:
+                llm_answer = answer(self.client, text, decision.tool, response["result"], decision.args)
+            except LLMError:
+                llm_answer = "Tamam."
+            return Reply(kind="done", message=llm_answer, **details)
         if response["status"] == "rejected":
             return Reply(kind="error", message=f"İptal edildi: {response['error']}", **details)
         return Reply(kind="error", message=f"Yapılamadı: {response['error']}", **details)

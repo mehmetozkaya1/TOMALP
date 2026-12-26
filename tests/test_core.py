@@ -9,29 +9,61 @@ from assistant.errors import LLMError
 
 
 class FakeClient:
-    """Sırayla cevap veren sahte LLM istemcisi (route cevabı, sonra gerekirse argüman cevabı)."""
+    """Sırayla cevap veren sahte LLM istemcisi: route cevabı, argüman cevabı, sonra doğal cevap.
+    Sıradaki cevap bir hata nesnesiyse o çağrıda hata fırlatılır."""
 
     def __init__(self, *answers, error=None):
         self.answers = list(answers)
         self.error = error
         self.calls = 0
+        self.sent = []
 
     def chat(self, messages, schema=None):
         self.calls += 1
         if self.error:
             raise self.error
-        return self.answers.pop(0)
+        self.sent.append((messages, schema))
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
 
 # ---------- Assistant.handle (gerçek think + gerçek execute, yan etkiler conftest'te engelli) ----------
 
 def test_handle_safe_tool_runs(startfile):
-    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"})
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"}, "Not defterini açtım.")
     reply = Assistant(client, approver=None).handle("Not defterini aç")
-    assert reply.kind == "done" and reply.message == "Tamam."
+    assert reply.kind == "done" and reply.message == "Not defterini açtım."
     assert reply.tool == "open_app" and reply.args == {"name": "notepad"}
     assert reply.result["status"] == "ok"
     assert startfile.calls == [("notepad.exe",)]
+
+
+def test_handle_answer_gets_only_tool_result(startfile):
+    # Modele yürütücünün tüm sözlüğü değil, sadece aracın sonucu ve kullanılan değerler gider.
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"}, "Açtım.")
+    Assistant(client, approver=None).handle("Not defterini aç")
+    messages, schema = client.sent[2]
+    text = messages[-1]["content"]
+    assert schema is None
+    assert '"started": true' in text and '"name": "notepad"' in text
+    assert "duration_ms" not in text and "status" not in text
+
+
+def test_handle_answer_failure_still_done(startfile):
+    # Cümle kurulamazsa iş yine başarılı sayılır: araç zaten çalıştı.
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"}, LLMError("zaman aşımı"))
+    reply = Assistant(client, approver=None).handle("Not defterini aç")
+    assert reply.kind == "done" and reply.message == "Tamam."
+    assert startfile.calls == [("notepad.exe",)]
+
+
+def test_handle_no_answer_call_when_not_done(fake_run, no):
+    # Reddedilen / başarısız işlerde doğal cevap için model çağrılmaz.
+    client = FakeClient({"action": "shutdown", "message": ""}, {"action": "shutdown", "delay_seconds": 60})
+    Assistant(client, approver=no).handle("Bilgisayarı kapat")
+    assert client.calls == 2
 
 
 @pytest.mark.parametrize("kind", ["clarify", "refuse"])
@@ -49,7 +81,8 @@ def test_handle_uses_given_approver(fake_run, no):
 
 
 def test_handle_approved(fake_run, yes):
-    client = FakeClient({"action": "shutdown", "message": ""}, {"action": "shutdown", "delay_seconds": 60})
+    client = FakeClient({"action": "shutdown", "message": ""}, {"action": "shutdown", "delay_seconds": 60},
+                        "Bilgisayar 1 dakika sonra kapanacak.")
     reply = Assistant(client, approver=yes).handle("Bilgisayarı kapat")
     assert reply.kind == "done"
     assert fake_run.commands == [["shutdown", "/s", "/t", "60"]]
@@ -80,7 +113,7 @@ def test_warm_up_raises_on_error():
 
 
 def test_core_does_not_print(capsys, startfile):
-    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"})
+    client = FakeClient({"action": "open_app", "message": ""}, {"name": "notepad"}, "Açtım.")
     a = Assistant(client, approver=None)
     a.handle("Not defterini aç")
     assert capsys.readouterr().out == ""              # arayüz/ses modunda terminal yok

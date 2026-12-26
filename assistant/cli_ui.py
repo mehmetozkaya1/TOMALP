@@ -98,7 +98,9 @@ def print_reply(reply, seconds=None):
         if seconds is not None:
             meta += f" · {seconds:.1f} sn"
         console.print(Text(meta, style="dim"))
-    if reply.kind == "done" and reply.result and reply.result.get("result") is not None:
+    # Asistan sonucu kendi cümlesiyle anlattıysa JSON gereksiz; sadece cümle kurulamadıysa ("Tamam.") göster.
+    if (reply.kind == "done" and reply.message == "Tamam."
+            and reply.result and reply.result.get("result") is not None):
         console.print(JSON(json.dumps(reply.result["result"], ensure_ascii=False)), soft_wrap=True)
 
 

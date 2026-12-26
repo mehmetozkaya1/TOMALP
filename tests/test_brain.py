@@ -170,3 +170,48 @@ def test_think_tool_without_params_asks_once():
     client = RouteThenArgs({"action": "lock_pc", "message": ""})
     assert think(client, "Bilgisayarı kilitle") == Decision(kind="tool_call", tool="lock_pc", args={})
     assert client.calls == 1
+
+
+# ---------- answer: araç sonucunu doğal cümleye çevirme ----------
+
+from assistant.brain import MAX_RESULT_CHARS, answer
+
+
+def test_answer_returns_model_sentence_stripped():
+    client = FakeClient("  RAM'inin %73'ü dolu, 4.2 GB boş.\n")
+    assert answer(client, "RAM ne durumda", "system_info", {"percent": 73.0}) == "RAM'inin %73'ü dolu, 4.2 GB boş."
+
+
+def test_answer_sends_request_tool_and_result_without_schema():
+    client = FakeClient("Tamam.")
+    answer(client, "İndirilenlerdeki PDF'ler", "list_files", {"files": ["özet.pdf"], "count": 1})
+    messages, schema = client.calls[0]
+    assert schema is None                                    # düz metin istenir
+    text = messages[-1]["content"]
+    assert "İndirilenlerdeki PDF'ler" in text and "list_files" in text
+    assert "özet.pdf" in text                                # Türkçe harf \u00f6 olmadan
+    for placeholder in ("{user_text}", "{tool_name}", "{args}", "{result}"):
+        assert placeholder not in text                       # doldurulmamış yer tutucu kalmadı
+
+
+def test_answer_shows_used_args_to_model():
+    # "pe de ef" gibi yazım hatalarında model neyin arandığını args'tan anlasın.
+    client = FakeClient("PDF yok.")
+    answer(client, "Masaüstünde pe de ef var mı", "list_files", {"files": []},
+           args={"folder": "Desktop", "pattern": "*.pdf"})
+    assert '"pattern": "*.pdf"' in client.calls[0][0][-1]["content"]
+
+
+def test_answer_truncates_long_results():
+    client = FakeClient("Çok dosya var.")
+    huge = {"files": [f"dosya_{i}.txt" for i in range(2000)]}
+    answer(client, "listele", "list_files", huge)
+    text = client.calls[0][0][-1]["content"]
+    assert "kesildi" in text
+    assert len(text) < MAX_RESULT_CHARS + 2000              # istem + kesilmiş sonuç
+
+
+@pytest.mark.parametrize("bad", ["", "   \n", None, {"oops": 1}])
+def test_answer_rejects_empty_or_non_text(bad):
+    with pytest.raises(LLMError):
+        answer(FakeClient(bad), "RAM ne durumda", "system_info", {"percent": 73.0})
